@@ -1,0 +1,6 @@
+.sites-local/
+node_modules/
+*.tar.gz
+.dist/
+.vercel/
+.env

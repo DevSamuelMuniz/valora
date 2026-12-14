@@ -1,0 +1,39 @@
+# Infraestrutura e integrações
+
+## Implementado nesta entrega
+
+- Worker de aplicação e banco D1 provisionado pela hospedagem Sites, preservando o acesso privado.
+- Catálogo compartilhado com validação de preço e quantidade no servidor.
+- Sessões com cookie `__Host-`, Secure, HttpOnly e SameSite=Lax; somente hash do token no banco.
+- Checkouts com UUID v4, autorização por proprietário da sessão, expiração em 24 horas e criação idempotente.
+- Páginas de produto, sacola, checkout, resumo de simulação e privacidade.
+- Cotação de frete demonstrativa; seleção e total conferidos no servidor.
+- Notas de 1 a 5 estrelas, comentários pendentes de moderação, sem avaliações fictícias ou selo de compra verificada.
+- Exclusão dos registros da própria sessão. Sem captura de dados de cartão. Nome, endereço e contatos da demonstração não são enviados.
+- CSP e demais cabeçalhos de segurança. Sem fontes remotas ou analytics adicionados pela aplicação.
+
+## Pagamento: Asaas ou Pagar.me
+
+O provedor ainda não foi escolhido nem conectado. `POST /api/checkouts/:id/payment` falha com 503 e não cria cobrança. Não há código de pagamento ativo, webhook financeiro ou credencial de gateway nesta entrega.
+
+A integração deve usar checkout hospedado para evitar o trânsito de dados de cartão na Valora. O pedido precisa ser recalculado e gravado antes de criar a cobrança. Salvar o ID do checkout externo e a referência do pedido. A confirmação virá de evento autenticado no servidor, com idempotência por ID de evento, comparação de valor/moeda e transições de estado válidas. Nunca confirmar pagamento por uma URL de retorno ou por informação enviada pelo navegador.
+
+No Asaas, o endpoint documentado é `POST /v3/checkouts`; o checkout hospedado admite PIX e cartão. Webhooks usam um token de autenticação próprio no header `asaas-access-token`; esse token não deve ser a chave de API. Os eventos de checkout incluem `CHECKOUT_PAID`, mas é preciso validar o objeto recebido e a referência financeira antes de atualizar o pedido.
+
+Fontes: https://docs.asaas.com/reference/criar-novo-checkout , https://docs.asaas.com/docs/faq-do-asaas-checkout , https://docs.asaas.com/docs/webhooks-faq . Confirmar a documentação do provedor escolhido na implementação e testar em sandbox.
+
+Credenciais deverão ser configuradas como segredos do servidor; nunca em `public/`, no Git ou no chat. O webhook real precisará de um endpoint acessível pelo provedor; a prévia privada exige login e não está preparada para notificações externas.
+
+## Frete, envio e entrega
+
+O calculador atual retorna duas opções ilustrativas e não consulta uma transportadora. Para operar: CEP de origem, dimensões e peso por SKU, estoque real, embalagens, modalidades e credencial do serviço escolhido. Persistir uma cotação com validade e vínculo ao endereço e aos itens, validando-a novamente ao pagar.
+
+Após o pagamento: reserva/baixa de estoque de forma transacional, separação, emissão/compra de etiqueta pelo operador, rastreio, eventos de transporte, entrega e comunicação ao cliente. Esses processos NÃO são executados nesta prévia. Não existe painel de expedição ou integração logística ativa.
+
+## LGPD e produção
+
+A página de privacidade descreve o tratamento efetivo da prévia. Ela não certifica conformidade. Antes de coletar dados reais, definir o controlador, a identificação comercial e contato de privacidade, finalidades e bases legais, retenção por obrigação comercial/fiscal, operadores, direitos do titular e resposta a incidentes. A retenção de 24h desta demonstração não é a política de pedidos reais.
+
+A sacola permanece no navegador; o token de sessão é essencial. A rotina de expurgo é limitada a 100 registros por tipo na abertura de novas sessões, não um cron com prazo garantido. No ambiente público, adicionar rate limiting de borda e proteção contra automação, monitoração, alertas e testes com os provedores; criar mecanismos seguros de recuperação do pedido para o comprador e de administração/expedição para a loja.
+
+Fontes: https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/guia_lgpd_final.pdf , https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/ .

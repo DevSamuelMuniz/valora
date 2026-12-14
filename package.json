@@ -1,0 +1,14 @@
+{
+  "name": "valora-beauty",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Loja de demonstração Valora Beauty — maquiagem e cuidados com a pele",
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
