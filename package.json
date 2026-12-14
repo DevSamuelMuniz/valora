@@ -9,6 +9,9 @@
     "build": "echo \"Site estático + funções serverless: não há passo de compilação\"",
     "deploy": "vercel --prod"
   },
+  "dependencies": {
+    "@vercel/node": "^4"
+  },
   "engines": {
     "node": ">=18"
   }
