@@ -1,0 +1,4 @@
+let sessionPromise;
+export function resetSession(){sessionPromise=null}
+export async function getSession(){if(!sessionPromise)sessionPromise=fetch('/api/session',{credentials:'same-origin',cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);return d}).catch(e=>{sessionPromise=null;throw e});return sessionPromise}
+export async function api(path,{method='GET',data}={}){const headers={};if(method!=='GET'){headers['Content-Type']='application/json';headers['X-CSRF-Token']=(await getSession()).csrf}const r=await fetch(path,{method,headers,body:data?JSON.stringify(data):undefined,credentials:'same-origin',cache:'no-store'});const result=await r.json();if(!r.ok){if(r.status===401||r.status===403)resetSession();const e=Error(result.error||'Não foi possível continuar.');e.status=r.status;throw e}return result}
