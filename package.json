@@ -6,6 +6,7 @@
   "description": "Loja de demonstração Valora Beauty — maquiagem e cuidados com a pele",
   "scripts": {
     "dev": "vercel dev",
+    "build": "echo \"Site estático + funções serverless: não há passo de compilação\"",
     "deploy": "vercel --prod"
   },
   "engines": {
