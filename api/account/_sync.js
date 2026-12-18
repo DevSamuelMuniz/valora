@@ -1,5 +1,6 @@
-import { json, body, session, mutation, requireAccount, accountState, findProduct, priceCart, products, errorJson, ApiError, UUID, store } from '../_utils.js';
+import { json, body, session, mutation, requireAccount, accountState, products, errorJson, ApiError, UUID, store } from '../_utils.js';
 import { withCookies } from '../_supabase.js';
+import { priceCartDynamic, findCatalogProduct } from '../_catalog.js';
 
 /**
  * Migração do navegador para a conta: sacola e favoritos de visitante são
@@ -11,15 +12,16 @@ export async function fetch(request) {
     const user = await requireAccount(request);
     const data = await body(request);
     if (!UUID.test(data.importId || '')) throw new ApiError(422, 'Identificação de sincronização inválida.');
-    if (!Array.isArray(data.cart) || data.cart.length > products.length ||
-        !Array.isArray(data.favorites) || data.favorites.length > products.length) {
+    if (!Array.isArray(data.cart) || data.cart.length > 100 ||
+        !Array.isArray(data.favorites) || data.favorites.length > 100) {
       throw new ApiError(422, 'Itens inválidos para sincronizar.');
     }
     let lines = [];
     if (data.cart.length) {
-      try { lines = priceCart(data.cart); } catch (e) { throw new ApiError(422, e.message); }
+      try { lines = await priceCartDynamic(data.cart); } catch (e) { throw new ApiError(422, e.message); }
     }
-    if (data.favorites.some((id) => !findProduct(id)) || new Set(data.favorites).size !== data.favorites.length) {
+    const favoriteChecks = await Promise.all(data.favorites.map((id) => findCatalogProduct(id)));
+    if (favoriteChecks.some((p) => !p) || new Set(data.favorites).size !== data.favorites.length) {
       throw new ApiError(422, 'Favoritos inválidos.');
     }
     if (!(await store.importSeen(user.id, data.importId))) {

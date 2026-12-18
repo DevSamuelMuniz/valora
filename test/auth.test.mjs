@@ -16,7 +16,7 @@ const SESSION = { access_token: 'access-1', refresh_token: 'refresh-1', expires_
 
 const calls = [];
 let authResponder = () => ({ status: 200, body: SESSION });
-const tables = { profiles: [], account_cart: [], account_favorites: [], account_imports: [], checkouts: [], reviews: [] };
+const tables = { profiles: [], account_cart: [], account_favorites: [], account_imports: [], checkouts: [], reviews: [], categories: [], products: [], store_settings: [] };
 
 function jsonResponse(status, body) {
   return new Response(body === null ? '' : JSON.stringify(body), {
@@ -64,10 +64,10 @@ globalThis.fetch = async (url, options = {}) => {
   return jsonResponse(201, incoming);
 };
 
-const authHandler = (await import('../api/auth/[action].js')).default;
-const meHandler = (await import('../api/me.js')).default;
-const syncHandler = (await import('../api/account/sync.js')).default;
-const sessionHandler = (await import('../api/session.js')).default;
+const authHandler = (await import('../api/auth/[action].js')).fetch;
+const meHandler = (await import('../api/me.js')).fetch;
+const syncHandler = (await import('../api/account/_sync.js')).fetch;
+const sessionHandler = (await import('../api/session.js')).fetch;
 
 function request(path, { method = 'POST', data, cookies = '' } = {}) {
   return new Request(`https://valora.exemplo.com.br${path}`, {

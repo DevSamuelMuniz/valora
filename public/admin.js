@@ -1,0 +1,297 @@
+/**
+ * Painel admin da Valora (/admin).
+ * Acesso controlado no servidor (/api/admin): sessão + allowlist de e-mails.
+ * Sem login -> /entrar?retorno=/admin. Logado sem permissão -> acesso negado.
+ */
+
+const ORDER_LABELS = {
+  draft: 'Checkout em aberto', demo_completed: 'Demonstração concluída',
+  paid: 'Pagamento confirmado', preparing: 'Em preparação',
+  shipped: 'Enviado', delivered: 'Entregue', cancelled: 'Cancelado'
+};
+const REVIEW_LABELS = { pending: 'Pendente', approved: 'Aprovada', rejected: 'Rejeitada' };
+
+export async function adminPage({ main, esc, api, money, toast }) {
+  document.title = 'Painel da loja | Valora Beauty';
+  main.innerHTML = '<section class="wrap empty"><h1>Painel da loja</h1><p role="status">Carregando…</p></section>';
+  let data;
+  try {
+    data = await api('/api/admin');
+  } catch (error) {
+    if (error.status === 401) { location.replace('/entrar?retorno=/admin'); return; }
+    main.innerHTML = `<section class="wrap empty"><h1>Acesso restrito</h1>
+      <p>${esc(error.message)}</p>
+      <p class="muted">Entre com o e-mail da loja autorizado para gerenciar produtos, pedidos e configurações.</p>
+      <a class="button" href="/entrar?retorno=/admin">Entrar com outra conta</a>
+      <a class="text-link" href="/">Voltar para a loja</a></section>`;
+    return;
+  }
+
+  const m = data.metrics;
+  const cents = (value) => Math.round(Number(String(value).replace(',', '.')) * 100) || 0;
+  const reais = (value) => (value / 100).toFixed(2).replace('.', ',');
+
+  main.innerHTML = `<section class="wrap page-space admin-page">
+    <div class="section-head"><div><p class="section-note">Painel da loja</p>
+      <h1>Gerenciar a Valora</h1>
+      <p class="muted">${esc(data.admin)} · catálogo ${data.source === 'database' ? 'no banco de dados' : 'estático (rode a migração do admin no Supabase)'}</p></div>
+      <a class="text-link" href="/">Ver a loja</a></div>
+
+    <div class="admin-metrics">
+      ${[['Produtos ativos', m.activeProducts], ['Estoque baixo', m.lowStock],
+         ['Pedidos', m.orders], ['Receita (pedidos)', money(m.revenueCents)],
+         ['Clientes', m.customers], ['Avaliações pendentes', m.pendingReviews]]
+        .map(([label, value]) => `<article><strong>${esc(value)}</strong><span>${label}</span></article>`).join('')}
+    </div>
+
+    <nav class="account-tabs admin-tabs" aria-label="Seções do painel">
+      ${[['produtos', 'Produtos'], ['categorias', 'Categorias'], ['pedidos', 'Pedidos'],
+         ['clientes', 'Clientes'], ['avaliacoes', 'Avaliações'], ['config', 'Configurações']]
+        .map(([id, label], i) => `<button type="button" data-tab="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}
+    </nav>
+    <p class="form-message" id="admin-message" role="status"></p>
+
+    <section data-panel="produtos">
+      <div class="section-head"><h2>Produtos</h2>
+        <button class="button" id="new-product" type="button">Novo produto</button></div>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr>
+        <th>Produto</th><th>Categoria</th><th>Preço</th><th>Estoque</th><th>Status</th><th></th>
+      </tr></thead><tbody>
+      ${data.products.map((p) => `<tr>
+        <td><strong>${esc(p.name)}</strong><br><span class="muted">${esc(p.brand)} · ${esc(p.id)}</span></td>
+        <td>${esc(p.category)}</td><td>${money(p.price)}</td>
+        <td>${p.stock}${p.stock <= 3 ? ' ⚠' : ''}</td>
+        <td>${p.active === false ? 'Oculto' : 'Na loja'}</td>
+        <td><button class="text-link" data-edit="${esc(p.id)}" type="button">Editar</button></td>
+      </tr>`).join('')}
+      </tbody></table></div>
+      <form id="product-form" class="admin-form" hidden>
+        <h3 id="product-form-title">Novo produto</h3>
+        <input type="hidden" name="id">
+        <label>Nome <input name="name" required maxlength="120"></label>
+        <label>Marca <input name="brand" maxlength="60"></label>
+        <label>Categoria <select name="categoryId">
+          <option value="">Sem categoria</option>
+          ${data.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+        </select></label>
+        <label>Preço (R$) <input name="price" inputmode="decimal" required placeholder="24,90"></label>
+        <label>Preço anterior (R$, opcional) <input name="compareAt" inputmode="decimal"></label>
+        <label>Estoque <input name="stock" type="number" min="0" step="1" value="0"></label>
+        <label>Tamanho <input name="size" maxlength="40" placeholder="30 ml"></label>
+        <label>Variação <input name="variant" maxlength="60" value="Única"></label>
+        <label>Foto (caminho /assets/... ou URL https) <input name="image" maxlength="500" placeholder="/assets/batom.webp"></label>
+        <label>Chamada <input name="tag" maxlength="60"></label>
+        <label>Acabamento <input name="finish" maxlength="60"></label>
+        <label>Descrição <textarea name="description" rows="3" maxlength="2000"></textarea></label>
+        <label class="admin-check"><input type="checkbox" name="active" checked> Visível na loja</label>
+        <label class="admin-check"><input type="checkbox" name="featured"> Destaque</label>
+        <div class="admin-actions">
+          <button class="button" type="submit">Salvar produto</button>
+          <button class="button secondary" id="delete-product" type="button" hidden>Excluir</button>
+          <button class="text-link" id="cancel-product" type="button">Cancelar</button>
+        </div>
+      </form>
+    </section>
+
+    <section data-panel="categorias" hidden>
+      <h2>Categorias</h2>
+      <ul class="admin-list">${data.categories.map((c) => `<li><strong>${esc(c.name)}</strong>
+        <span class="muted">${esc(c.id)}</span>
+        <button class="text-link" data-delete-category="${esc(c.id)}" type="button">Excluir</button></li>`).join('')}</ul>
+      <form id="category-form" class="admin-form">
+        <label>Nova categoria <input name="name" required maxlength="60"></label>
+        <button class="button" type="submit">Adicionar categoria</button>
+      </form>
+    </section>
+
+    <section data-panel="pedidos" hidden>
+      <h2>Pedidos</h2>
+      ${data.orders.length ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr>
+        <th>Data</th><th>Cliente</th><th>Itens</th><th>Total</th><th>Status</th></tr></thead><tbody>
+        ${data.orders.map((o) => `<tr>
+          <td>${new Date(o.createdAt).toLocaleDateString('pt-BR')}</td>
+          <td>${esc(o.customerEmail || '—')}</td>
+          <td>${o.items.map((i) => `${i.quantity}× ${esc(i.name)}`).join('<br>')}</td>
+          <td>${money(o.total)}</td>
+          <td><select data-order-status="${esc(o.id)}" aria-label="Status do pedido">
+            ${Object.entries(ORDER_LABELS).map(([value, label]) =>
+              `<option value="${value}" ${o.status === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select></td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">Nenhum pedido ainda.</p>'}
+    </section>
+
+    <section data-panel="clientes" hidden>
+      <h2>Clientes</h2>
+      ${data.customers.length ? `<ul class="admin-list">${data.customers.map((c) => `<li>
+        <strong>${esc(c.full_name || 'Sem nome')}</strong> <span class="muted">${esc(c.email || '')}</span>
+        <span class="muted">${c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : ''}</span></li>`).join('')}</ul>`
+        : '<p class="muted">Nenhuma conta cadastrada ainda.</p>'}
+    </section>
+
+    <section data-panel="avaliacoes" hidden>
+      <h2>Avaliações</h2>
+      ${data.reviews.length ? `<ul class="admin-list">${data.reviews.map((r) => `<li>
+        <strong>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</strong>
+        <span class="muted">${esc(r.product_id)} · ${REVIEW_LABELS[r.status] || esc(r.status)}</span>
+        <p>${esc(r.comment)}</p>
+        <select data-review-status="${esc(r.id)}" aria-label="Moderação da avaliação">
+          ${Object.entries(REVIEW_LABELS).map(([value, label]) =>
+            `<option value="${value}" ${r.status === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+        <button class="text-link" data-delete-review="${esc(r.id)}" type="button">Excluir</button></li>`).join('')}</ul>`
+        : '<p class="muted">Nenhuma avaliação recebida.</p>'}
+    </section>
+
+    <section data-panel="config" hidden>
+      <h2>Configurações da loja</h2>
+      <form id="settings-form" class="admin-form">
+        <label>Nome da loja <input name="storeName" maxlength="80" value="${esc(data.settings.storeName || 'Valora Beauty')}"></label>
+        <label>WhatsApp <input name="whatsapp" maxlength="30" value="${esc(data.settings.whatsapp || '')}" placeholder="+55 81 90000-0000"></label>
+        <label>Instagram <input name="instagram" maxlength="60" value="${esc(data.settings.instagram || '')}" placeholder="@valorabeauty"></label>
+        <label>Aviso no topo da loja <input name="announcement" maxlength="200" value="${esc(data.settings.announcement || '')}"></label>
+        <label>Frete grátis a partir de (R$, 0 = desligado)
+          <input name="freeShippingFrom" inputmode="decimal" value="${reais(data.settings.freeShippingFromCents || 0)}"></label>
+        <button class="button" type="submit">Salvar configurações</button>
+      </form>
+      <p class="fine">Quem pode entrar neste painel: e-mails da allowlist ADMIN_EMAILS na Vercel
+        (padrão: atendimento.valorabeauty@gmail.com e devsamuelmuniz@gmail.com), com a senha da própria conta.</p>
+    </section>
+  </section>`;
+
+  const message = main.querySelector('#admin-message');
+  const done = (text) => { message.textContent = text; toast(text); };
+  const fail = (error) => { message.textContent = error.message; };
+
+  main.querySelectorAll('[data-tab]').forEach((button) => {
+    button.onclick = () => {
+      main.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      main.querySelectorAll('[data-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.panel !== button.dataset.tab;
+      });
+    };
+  });
+
+  const form = main.querySelector('#product-form');
+  const openForm = (product) => {
+    form.hidden = false;
+    main.querySelector('#product-form-title').textContent = product ? `Editar ${product.name}` : 'Novo produto';
+    form.id.value = product?.id || '';
+    form.name.value = product?.name || '';
+    form.brand.value = product?.brand || '';
+    form.categoryId.value = product?.categoryId || '';
+    form.price.value = product ? reais(product.price) : '';
+    form.compareAt.value = product?.compareAt ? reais(product.compareAt) : '';
+    form.stock.value = product?.stock ?? 0;
+    form.size.value = product?.size || '';
+    form.variant.value = product?.variant || 'Única';
+    form.image.value = product?.image || '';
+    form.tag.value = product?.tag || '';
+    form.finish.value = product?.finish || '';
+    form.description.value = product?.description || '';
+    form.active.checked = product?.active !== false;
+    form.featured.checked = Boolean(product?.featured);
+    main.querySelector('#delete-product').hidden = !product;
+    form.scrollIntoView({ behavior: 'smooth' });
+  };
+  main.querySelector('#new-product').onclick = () => openForm(null);
+  main.querySelector('#cancel-product').onclick = () => { form.hidden = true; };
+  main.querySelectorAll('[data-edit]').forEach((button) => {
+    button.onclick = () => openForm(data.products.find((p) => p.id === button.dataset.edit));
+  });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const payload = {
+      name: form.name.value, brand: form.brand.value, categoryId: form.categoryId.value,
+      price: cents(form.price.value),
+      compareAt: form.compareAt.value ? cents(form.compareAt.value) : null,
+      stock: Number(form.stock.value), size: form.size.value, variant: form.variant.value,
+      image: form.image.value, tag: form.tag.value, finish: form.finish.value,
+      description: form.description.value,
+      active: form.active.checked, featured: form.featured.checked
+    };
+    try {
+      if (form.id.value) {
+        await api(`/api/admin/products?id=${encodeURIComponent(form.id.value)}`, { method: 'PATCH', data: payload });
+        done('Produto atualizado.');
+      } else {
+        await api('/api/admin/products', { method: 'POST', data: payload });
+        done('Produto cadastrado.');
+      }
+      adminPage({ main, esc, api, money, toast });
+    } catch (error) { fail(error); }
+  };
+  main.querySelector('#delete-product').onclick = async () => {
+    if (!confirm('Excluir este produto da loja?')) return;
+    try {
+      await api(`/api/admin/products?id=${encodeURIComponent(form.id.value)}`, { method: 'DELETE', data: {} });
+      done('Produto excluído.');
+      adminPage({ main, esc, api, money, toast });
+    } catch (error) { fail(error); }
+  };
+
+  main.querySelector('#category-form').onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/admin/categories', { method: 'POST', data: { name: event.target.name.value } });
+      done('Categoria adicionada.');
+      adminPage({ main, esc, api, money, toast });
+    } catch (error) { fail(error); }
+  };
+  main.querySelectorAll('[data-delete-category]').forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm('Excluir esta categoria? Os produtos ficam sem categoria.')) return;
+      try {
+        await api(`/api/admin/categories?id=${encodeURIComponent(button.dataset.deleteCategory)}`,
+          { method: 'DELETE', data: {} });
+        done('Categoria excluída.');
+        adminPage({ main, esc, api, money, toast });
+      } catch (error) { fail(error); }
+    };
+  });
+
+  main.querySelectorAll('[data-order-status]').forEach((select) => {
+    select.onchange = async () => {
+      try {
+        await api(`/api/admin/orders?id=${encodeURIComponent(select.dataset.orderStatus)}`,
+          { method: 'PATCH', data: { status: select.value } });
+        done('Status do pedido atualizado.');
+      } catch (error) { fail(error); }
+    };
+  });
+  main.querySelectorAll('[data-review-status]').forEach((select) => {
+    select.onchange = async () => {
+      try {
+        await api(`/api/admin/reviews?id=${encodeURIComponent(select.dataset.reviewStatus)}`,
+          { method: 'PATCH', data: { status: select.value } });
+        done('Avaliação moderada.');
+      } catch (error) { fail(error); }
+    };
+  });
+  main.querySelectorAll('[data-delete-review]').forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm('Excluir esta avaliação?')) return;
+      try {
+        await api(`/api/admin/reviews?id=${encodeURIComponent(button.dataset.deleteReview)}`,
+          { method: 'DELETE', data: {} });
+        done('Avaliação excluída.');
+        adminPage({ main, esc, api, money, toast });
+      } catch (error) { fail(error); }
+    };
+  });
+
+  main.querySelector('#settings-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const f = event.target;
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        data: {
+          storeName: f.storeName.value, whatsapp: f.whatsapp.value,
+          instagram: f.instagram.value, announcement: f.announcement.value,
+          freeShippingFromCents: cents(f.freeShippingFrom.value)
+        }
+      });
+      done('Configurações salvas.');
+    } catch (error) { fail(error); }
+  };
+}
