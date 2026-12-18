@@ -128,6 +128,22 @@ export async function accountState(user) {
   return { cart, favorites };
 }
 
+/**
+ * Segmento dinâmico da rota (ex.: /api/checkouts/<id>/shipping).
+ * Na Vercel, funções em api/ no estilo web-standard recebem só o Request:
+ * { params } é convenção do Next.js e NÃO é injetado aqui — depender dele
+ * fazia o dono logado receber 404 no próprio checkout (18/12/2026).
+ * Lê da URL; params/query ficam como fallback (testes/outros runtimes).
+ */
+export function routeParam(request, params, name, afterSegment) {
+  if (params?.[name]) return params[name];
+  const url = new URL(request.url);
+  const segments = url.pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  const index = segments.indexOf(afterSegment);
+  if (index >= 0 && segments[index + 1]) return segments[index + 1];
+  return url.searchParams.get(name) || undefined;
+}
+
 export async function owned(id, accountId) {
   if (!UUID.test(id || '')) throw new ApiError(404, 'Pedido não encontrado.');
   const row = await store.checkoutById(accountId, id);
