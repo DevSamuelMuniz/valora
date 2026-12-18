@@ -1,6 +1,6 @@
 import { json, body, session, mutation, findProduct, errorJson, ApiError, hash, store } from '../../_utils.js';
 
-export default async function handler(request, { params = {} } = {}) {
+export async function fetch(request, { params = {} } = {}) {
   try {
     const id = params.id;
     if (!findProduct(id)) throw new ApiError(404, 'Produto não encontrado.');

@@ -215,7 +215,7 @@ const ACTIONS = {
   'reset-password': resetPassword
 };
 
-export default async function handler(request, { params = {} } = {}) {
+export async function fetch(request, { params = {} } = {}) {
   try {
     if (request.method !== 'POST') throw new ApiError(405, 'Método não permitido.');
     requireSameOrigin(request);

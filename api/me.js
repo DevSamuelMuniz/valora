@@ -1,7 +1,7 @@
 import { json, errorJson, accountState, store, legacyAccountId } from './_utils.js';
 import { currentIdentity, withCookies, supabaseConfig } from './_supabase.js';
 
-export default async function handler(request) {
+export async function fetch(request) {
   try {
     if (!supabaseConfig().configured) return json({ authenticated: false, authConfigured: false });
     const { user, cookies } = await currentIdentity(request);

@@ -1,6 +1,6 @@
 import { session, mutation, requireAccount, owned, errorJson, ApiError } from '../../_utils.js';
 
-export default async function handler(request, { params = {} } = {}) {
+export async function fetch(request, { params = {} } = {}) {
   try {
     mutation(request, session(request));
     const user = await requireAccount(request);

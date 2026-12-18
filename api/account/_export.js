@@ -1,7 +1,7 @@
 import { json, requireAccount, accountState, checkoutView, errorJson, store } from '../_utils.js';
 import { withCookies } from '../_supabase.js';
 
-export default async function handler(request) {
+export async function fetch(request) {
   try {
     const user = await requireAccount(request);
     const rows = await store.checkouts(user.id);

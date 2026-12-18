@@ -1,10 +1,10 @@
 import { json, session, mutation, requireAccount, errorJson, ApiError, store } from '../_utils.js';
 import { withCookies, clearSessionCookies, authRequest, currentIdentity } from '../_supabase.js';
-import cart from './_cart.js';
-import exportAccount from './_export.js';
-import favorites from './_favorites.js';
-import orders from './_orders.js';
-import sync from './_sync.js';
+import { fetch as cart } from './_cart.js';
+import { fetch as exportAccount } from './_export.js';
+import { fetch as favorites } from './_favorites.js';
+import { fetch as orders } from './_orders.js';
+import { fetch as sync } from './_sync.js';
 
 const sections = { cart, export: exportAccount, favorites, orders, sync };
 
@@ -13,7 +13,7 @@ const sections = { cart, export: exportAccount, favorites, orders, sync };
  * As rotas /api/account/<section> são reescritas para ?section=<section>
  * no vercel.json; sem section, apaga os dados da loja e encerra a sessão.
  */
-export default async function handler(request) {
+export async function fetch(request) {
   const section = new URL(request.url).searchParams.get('section');
   if (section) {
     const target = sections[section];

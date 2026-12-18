@@ -5,7 +5,7 @@ import { withCookies } from '../_supabase.js';
  * Migração do navegador para a conta: sacola e favoritos de visitante são
  * combinados com os da conta (maior quantidade vence, sem duplicar em retry).
  */
-export default async function handler(request) {
+export async function fetch(request) {
   try {
     mutation(request, session(request));
     const user = await requireAccount(request);

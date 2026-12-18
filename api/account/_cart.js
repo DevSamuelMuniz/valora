@@ -1,7 +1,7 @@
 import { json, body, session, mutation, requireAccount, accountState, findProduct, errorJson, ApiError, store } from '../_utils.js';
 import { withCookies } from '../_supabase.js';
 
-export default async function handler(request) {
+export async function fetch(request) {
   try {
     mutation(request, session(request));
     const user = await requireAccount(request);
