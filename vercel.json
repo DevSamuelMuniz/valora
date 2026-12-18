@@ -7,7 +7,19 @@
   ],
   "rewrites": [
     { "source": "/api/account/:section(cart|export|favorites|orders|sync)", "destination": "/api/account?section=:section" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/produto/:path*", "destination": "/index.html" },
+    { "source": "/checkout/:path*", "destination": "/index.html" },
+    { "source": "/pedido/:path*", "destination": "/index.html" },
+    { "source": "/privacidade", "destination": "/index.html" },
+    { "source": "/sacola", "destination": "/index.html" },
+    { "source": "/favoritos", "destination": "/index.html" },
+    { "source": "/conta", "destination": "/index.html" },
+    { "source": "/entrar", "destination": "/index.html" },
+    { "source": "/cadastro", "destination": "/index.html" },
+    { "source": "/confirmar-conta", "destination": "/index.html" },
+    { "source": "/recuperar-senha", "destination": "/index.html" },
+    { "source": "/redefinir-senha", "destination": "/index.html" },
+    { "source": "/retomar-compra", "destination": "/index.html" }
   ],
   "cleanUrls": true,
   "trailingSlash": false
