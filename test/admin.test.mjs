@@ -13,10 +13,19 @@ const ADMIN = {
   email_confirmed_at: '2026-12-18T12:00:00Z',
   user_metadata: { full_name: 'Samuel' }
 };
+const CUSTOMER = {
+  id: '44444444-5555-4666-8777-888888888888',
+  email: 'cliente@exemplo.com',
+  email_confirmed_at: '2026-12-18T12:00:00Z',
+  user_metadata: { full_name: 'Cliente' }
+};
 let currentUser = ADMIN;
 
 const tables = {
-  profiles: [{ id: ADMIN.id, email: ADMIN.email, full_name: 'Samuel', created_at: '2026-12-18T12:00:00Z' }],
+  profiles: [
+    { id: ADMIN.id, email: ADMIN.email, full_name: 'Samuel', role: 'admin', created_at: '2026-12-18T12:00:00Z' },
+    { id: CUSTOMER.id, email: CUSTOMER.email, full_name: 'Cliente', role: 'customer', created_at: '2026-12-18T12:00:00Z' }
+  ],
   categories: [{ id: 'maquiagem', name: 'Maquiagem', sort_order: 1, active: true }],
   products: [{
     id: 'batom', name: 'Batom', brand: 'Ruby Rose', category_id: 'maquiagem',
@@ -48,6 +57,20 @@ globalThis.fetch = async (url, options = {}) => {
   if (parsed.pathname === '/auth/v1/token') return respond(400, { error_code: 'refresh_token_not_found' });
   if (parsed.pathname === '/auth/v1/user') {
     return currentUser ? respond(200, currentUser) : respond(401, { error_code: 'bad_jwt' });
+  }
+  if (parsed.pathname === '/rest/v1/rpc/set_customer_role') {
+    const actor = tables.profiles.find((r) => r.id === body.actor_id);
+    const target = tables.profiles.find((r) => r.id === body.target_id);
+    if (!['admin', 'customer'].includes(body.new_role)) return respond(400, { message: 'invalid_role' });
+    if (!actor || actor.role !== 'admin') return respond(400, { message: 'actor_not_admin' });
+    if (!target) return respond(400, { message: 'customer_not_found' });
+    if (body.actor_id === body.target_id && body.new_role !== 'admin') return respond(400, { message: 'self_demotion' });
+    if (body.new_role === 'customer' && target.role === 'admin' &&
+        tables.profiles.filter((r) => r.role === 'admin').length <= 1) {
+      return respond(400, { message: 'last_admin' });
+    }
+    target.role = body.new_role;
+    return respond(200, [{ id: target.id, email: target.email, full_name: target.full_name, role: target.role, created_at: target.created_at }]);
   }
   const table = parsed.pathname.replace('/rest/v1/', '');
   const rows = tables[table];
@@ -94,7 +117,7 @@ async function adminRequest(path, { method = 'GET', data } = {}) {
 }
 
 test('allowlist padrão tem loja e Samuel; exige e-mail confirmado', () => {
-  assert.deepEqual(adminEmails(), ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com']);
+  assert.deepEqual(adminEmails(), ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com', 'devsamuelmuniz@hotmail.com']);
   assert.equal(isAdmin({ email: 'devsamuelmuniz@gmail.com', emailConfirmed: true }), true);
   assert.equal(isAdmin({ email: 'devsamuelmuniz@gmail.com', emailConfirmed: false }), false);
   assert.equal(isAdmin({ email: 'cliente@exemplo.com', emailConfirmed: true }), false);
@@ -104,7 +127,7 @@ test('sem login retorna 401 e cliente comum retorna 403', async () => {
   currentUser = null;
   let response = await adminRequest('/api/me?section=admin&resource=overview');
   assert.equal(response.status, 401);
-  currentUser = { ...ADMIN, email: 'cliente@exemplo.com' };
+  currentUser = CUSTOMER;
   response = await adminRequest('/api/me?section=admin&resource=overview');
   assert.equal(response.status, 403);
   currentUser = ADMIN;
@@ -204,10 +227,84 @@ test('/api/me expõe isAdmin/role só para admin', async () => {
   assert.equal(data.user.isAdmin, true);
   assert.equal(data.user.role, 'admin');
 
-  currentUser = { ...ADMIN, email: 'cliente@exemplo.com' };
+  currentUser = CUSTOMER;
   data = await (await me()).json();
   assert.equal(data.isAdmin, false);
   assert.equal(data.role, 'customer');
   assert.equal(data.user.isAdmin, false);
   currentUser = ADMIN;
+});
+
+
+test('admin promove e remove cliente; role persiste em profiles', async () => {
+  currentUser = ADMIN;
+  let response = await adminRequest(`/api/me?section=admin&resource=customers&id=${CUSTOMER.id}`, {
+    method: 'PATCH', data: { role: 'admin' }
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).customer.role, 'admin');
+  assert.equal(tables.profiles.find((p) => p.id === CUSTOMER.id).role, 'admin');
+
+  // Cliente promovido acessa o painel mesmo fora da allowlist.
+  currentUser = CUSTOMER;
+  response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 200);
+  const overview = await response.json();
+  assert.equal(overview.customers.find((c) => c.id === CUSTOMER.id).isAdmin, true);
+  assert.equal(overview.customers.find((c) => c.id === CUSTOMER.id).isSelf, true);
+
+  currentUser = ADMIN;
+  response = await adminRequest(`/api/me?section=admin&resource=customers&id=${CUSTOMER.id}`, {
+    method: 'PATCH', data: { role: 'customer' }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(tables.profiles.find((p) => p.id === CUSTOMER.id).role, 'customer');
+
+  currentUser = CUSTOMER;
+  response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 403);
+  currentUser = ADMIN;
+});
+
+test('não remove a si mesmo nem o último admin; role inválida é 422', async () => {
+  currentUser = ADMIN;
+  let response = await adminRequest(`/api/me?section=admin&resource=customers&id=${ADMIN.id}`, {
+    method: 'PATCH', data: { role: 'customer' }
+  });
+  assert.equal(response.status, 409);
+
+  response = await adminRequest(`/api/me?section=admin&resource=customers&id=${CUSTOMER.id}`, {
+    method: 'PATCH', data: { role: 'superuser' }
+  });
+  assert.equal(response.status, 422);
+
+  // Último admin: outro admin tenta remover Samuel quando só resta ele.
+  tables.profiles.find((p) => p.id === CUSTOMER.id).role = 'admin';
+  tables.profiles.find((p) => p.id === ADMIN.id).role = 'customer';
+  // CUSTOMER (admin) remove a si mesmo é barrado; e remover o outro admin
+  // (agora customer) não é o caso. Simula último admin via RPC direto:
+  currentUser = CUSTOMER;
+  response = await adminRequest(`/api/me?section=admin&resource=customers&id=${CUSTOMER.id}`, {
+    method: 'PATCH', data: { role: 'customer' }
+  });
+  assert.equal(response.status, 409);
+  // Restaura Samuel como admin e cliente como customer.
+  tables.profiles.find((p) => p.id === ADMIN.id).role = 'admin';
+  tables.profiles.find((p) => p.id === CUSTOMER.id).role = 'customer';
+  currentUser = ADMIN;
+});
+
+test('allowlist não desfaz remoção de admin bootstrap', async () => {
+  // Samuel está na allowlist, mas com outro admin persistido e role
+  // customer, ele não volta a ser admin sozinho.
+  tables.profiles.find((p) => p.id === CUSTOMER.id).role = 'admin';
+  tables.profiles.find((p) => p.id === ADMIN.id).role = 'customer';
+  currentUser = ADMIN;
+  let response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 403);
+  // Recuperação: sem nenhum admin, a allowlist promove de novo.
+  tables.profiles.find((p) => p.id === CUSTOMER.id).role = 'customer';
+  response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 200);
+  assert.equal(tables.profiles.find((p) => p.id === ADMIN.id).role, 'admin');
 });

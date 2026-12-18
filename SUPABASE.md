@@ -104,11 +104,31 @@ Supabase; sem ela, o código usa o domínio de produção da Vercel.
 ## Painel admin (/admin)
 
 1. Rode também `supabase/migrations/20261218010000_valora_admin_catalog.sql`
-   no SQL Editor (categorias, produtos, configurações + seed do catálogo atual).
-2. Acesso: entrar em `/entrar` com e-mail confirmado da allowlist e abrir `/admin`.
-   Padrão: `atendimento.valorabeauty@gmail.com` e `devsamuelmuniz@gmail.com`;
-   para trocar, defina `ADMIN_EMAILS` (vírgula) na Vercel.
+   (categorias, produtos, configurações + seed) e
+   `supabase/migrations/20261218020000_valora_customer_roles.sql`
+   (`profiles.role` + função atômica de troca de role) no SQL Editor.
+2. Acesso: entrar em `/entrar` com e-mail confirmado e `profiles.role='admin'`
+   e abrir `/admin` (ou pelo link Admin na conta). Em **Clientes**, um admin
+   torna outro cliente administrador ou remove a administração, com
+   confirmação; ninguém remove o próprio acesso e a loja mantém pelo menos
+   um administrador. `ADMIN_EMAILS` (padrão: loja + Samuel Gmail/Hotmail) é
+   só bootstrap/recuperação enquanto não existe nenhum admin persistido —
+   não desfaz uma remoção feita no painel.
 3. O painel gerencia produtos (preço/estoque/foto/status), categorias, pedidos
-   (status), clientes (leitura), avaliações (moderação) e configurações da loja.
+   (status), clientes e suas roles, avaliações (moderação) e configurações.
 4. A loja lê o catálogo do banco via `/api/catalog`; sem a migração, usa o
    catálogo estático de `public/catalog.js` como fallback.
+
+## Frete híbrido (motoboy + Melhor Envio)
+- Migração `20261218030000_valora_shipping.sql`: colunas de entrega no pedido
+  (método, cidade/UF, CEP, prazo) e seed da configuração.
+- Admin > Configurações: ativar/desativar motoboy, horário de corte, frete
+  grátis a partir de, CEP de origem e cidades com preço fixo/prazo
+  (uma por linha: `Cidade/UF; preço; prazo`). Padrão: Jaboatão R$ 15,
+  Recife R$ 20, Olinda R$ 25 — confirmar preços reais com a dona da loja.
+- Correios/transportadora: cotação real via API do Melhor Envio
+  (`POST /api/v2/me/shipment/calculate`) quando `MELHOR_ENVIO_TOKEN` e CEP de
+  origem estiverem na Vercel. Sem token, nenhuma cotação é inventada.
+  Falta da loja: conta Melhor Envio + token, CEP de origem confirmado,
+  peso/medidas reais dos produtos (hoje pacote padrão 15×20×5 cm, ~300 g).
+  Etiqueta/compra de frete ainda não automatizadas: gerar no painel Melhor Envio.

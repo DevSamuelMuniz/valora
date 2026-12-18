@@ -1,6 +1,6 @@
 /**
  * Painel admin da Valora (/admin).
- * Acesso controlado no servidor (/api/admin): sessão + allowlist de e-mails.
+ * Acesso controlado no servidor (/api/admin): sessão + profiles.role='admin'.
  * Sem login -> /entrar?retorno=/admin. Logado sem permissão -> acesso negado.
  */
 
@@ -119,11 +119,12 @@ export async function adminPage({ main, esc, api, money, toast }) {
     <section data-panel="pedidos" hidden>
       <h2>Pedidos</h2>
       ${data.orders.length ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr>
-        <th>Data</th><th>Cliente</th><th>Itens</th><th>Total</th><th>Status</th></tr></thead><tbody>
+        <th>Data</th><th>Cliente</th><th>Itens</th><th>Entrega</th><th>Total</th><th>Status</th></tr></thead><tbody>
         ${data.orders.map((o) => `<tr>
           <td>${new Date(o.createdAt).toLocaleDateString('pt-BR')}</td>
           <td>${esc(o.customerEmail || '—')}</td>
           <td>${o.items.map((i) => `${i.quantity}× ${esc(i.name)}`).join('<br>')}</td>
+          <td>${o.shippingLabel ? `${esc(o.shippingLabel)}<br><span class="muted">${esc(o.shippingCity)}${o.shippingState ? '/' + esc(o.shippingState) : ''} · CEP ${esc(o.shippingCep)}<br>${esc(o.shippingEta)} · frete ${money(o.shipping)}</span>` : '<span class="muted">A calcular</span>'}</td>
           <td>${money(o.total)}</td>
           <td><select data-order-status="${esc(o.id)}" aria-label="Status do pedido">
             ${Object.entries(ORDER_LABELS).map(([value, label]) =>
@@ -134,9 +135,20 @@ export async function adminPage({ main, esc, api, money, toast }) {
 
     <section data-panel="clientes" hidden>
       <h2>Clientes</h2>
-      ${data.customers.length ? `<ul class="admin-list">${data.customers.map((c) => `<li>
+      <p class="muted">Torne um cliente administrador para ele acessar este painel, ou remova a administração. Você não pode remover o seu próprio acesso, e a loja sempre mantém pelo menos um administrador.</p>
+      ${data.customers.length ? `<ul class="admin-list">${data.customers.map((c) => {
+        const admin = c.role === 'admin' || c.isAdmin;
+        const self = c.isSelf || c.id === data.adminId;
+        return `<li>
         <strong>${esc(c.full_name || 'Sem nome')}</strong> <span class="muted">${esc(c.email || '')}</span>
-        <span class="muted">${c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : ''}</span></li>`).join('')}</ul>`
+        <span class="admin-role-badge ${admin ? 'is-admin' : ''}">${admin ? 'Administrador' : 'Cliente'}</span>
+        ${self ? '<span class="muted">(você)</span>' : ''}
+        <span class="muted">${c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : ''}</span>
+        <button class="button secondary" type="button" data-customer-role="${esc(c.id)}"
+          data-next-role="${admin ? 'customer' : 'admin'}" data-customer-email="${esc(c.email || '')}"
+          ${self && admin ? 'disabled title="Você não pode remover o seu próprio acesso"' : ''}>
+          ${admin ? 'Remover administração' : 'Tornar administrador'}</button></li>`;
+      }).join('')}</ul>`
         : '<p class="muted">Nenhuma conta cadastrada ainda.</p>'}
     </section>
 
@@ -162,10 +174,18 @@ export async function adminPage({ main, esc, api, money, toast }) {
         <label>Instagram <input name="instagram" maxlength="60" value="${esc(data.settings.instagram || '')}" placeholder="@valorabeauty"></label>
         <label>Aviso no topo da loja <input name="announcement" maxlength="200" value="${esc(data.settings.announcement || '')}"></label>
         <label>Frete grátis a partir de (R$, 0 = desligado)
-          <input name="freeShippingFrom" inputmode="decimal" value="${reais(data.settings.freeShippingFromCents || 0)}"></label>
+          <input name="freeShippingFrom" inputmode="decimal" value="${reais(data.settings.shipping?.freeShippingFromCents ?? data.settings.freeShippingFromCents ?? 0)}"></label>
+        <h3>Frete — motoboy hoje + Correios/transportadora</h3>
+        <label class="admin-check"><input type="checkbox" name="motoboyEnabled" ${data.settings.shipping?.motoboyEnabled !== false ? 'checked' : ''}> Motoboy hoje ativo (preço fixo por cidade; você chama o motoboy após embalar)</label>
+        <label>Horário de corte para entrega hoje <input name="cutoffTime" type="time" value="${esc(data.settings.shipping?.cutoffTime || '15:00')}"></label>
+        <label>CEP de origem (sua casa/loja, para cotar Correios/transportadora)
+          <input name="originCep" inputmode="numeric" maxlength="9" value="${esc(data.settings.shipping?.originCep || '')}" placeholder="54430-230"></label>
+        <label>Cidades do motoboy — uma por linha: Cidade/UF; preço; prazo
+          <textarea name="zones" rows="5" placeholder="Olinda/PE; 25,00; Hoje, em até 4h">${esc((data.settings.shipping?.zones || []).map((z) => `${z.city}/${z.state}; ${(z.priceCents / 100).toFixed(2).replace('.', ',')}; ${z.eta}`).join('\n'))}</textarea></label>
+        <p class="fine">Correios/transportadora cotam pelo CEP via Melhor Envio quando o token da conta da loja estiver configurado no servidor (MELHOR_ENVIO_TOKEN). Sem token, o checkout mostra só o motoboy e avisa que a cotação está aguardando configuração — nenhum preço é inventado.</p>
         <button class="button" type="submit">Salvar configurações</button>
       </form>
-      <p class="fine">Quem pode entrar neste painel: contas com role admin (allowlist ADMIN_EMAILS na Vercel), com a senha da própria conta.</p>
+      <p class="fine">Quem pode entrar neste painel: contas com role de administrador (gerencie em Clientes), com a senha da própria conta. ADMIN_EMAILS é só bootstrap/recuperação.</p>
     </section>
       </div>
     </div>
@@ -292,6 +312,24 @@ export async function adminPage({ main, esc, api, money, toast }) {
     };
   });
 
+  main.querySelectorAll('[data-customer-role]').forEach((button) => {
+    button.onclick = async () => {
+      const nextRole = button.dataset.nextRole;
+      const email = button.dataset.customerEmail || 'este cliente';
+      const question = nextRole === 'admin'
+        ? `Tornar ${email} administrador da Valora? Ele poderá gerenciar produtos, pedidos, clientes e configurações.`
+        : `Remover a administração de ${email}? Ele volta a ser apenas cliente e perde o acesso ao painel.`;
+      if (!confirm(question)) return;
+      button.disabled = true;
+      try {
+        await api(`/api/admin/customers?id=${encodeURIComponent(button.dataset.customerRole)}`,
+          { method: 'PATCH', data: { role: nextRole } });
+        done(nextRole === 'admin' ? 'Cliente agora é administrador.' : 'Administração removida.');
+        adminPage({ main, esc, api, money, toast });
+      } catch (error) { fail(error); button.disabled = false; }
+    };
+  });
+
   main.querySelector('#settings-form').onsubmit = async (event) => {
     event.preventDefault();
     const f = event.target;
@@ -301,7 +339,18 @@ export async function adminPage({ main, esc, api, money, toast }) {
         data: {
           storeName: f.storeName.value, whatsapp: f.whatsapp.value,
           instagram: f.instagram.value, announcement: f.announcement.value,
-          freeShippingFromCents: cents(f.freeShippingFrom.value)
+          freeShippingFromCents: cents(f.freeShippingFrom.value),
+          shipping: {
+            motoboyEnabled: f.motoboyEnabled.checked,
+            cutoffTime: f.cutoffTime.value || '15:00',
+            freeShippingFromCents: cents(f.freeShippingFrom.value),
+            originCep: f.originCep.value.replace(/\D/g, ''),
+            zones: f.zones.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+              const [place, price, ...eta] = line.split(';').map((x) => x.trim());
+              const [city, state] = (place || '').split('/').map((x) => x.trim());
+              return { city, state: (state || '').toUpperCase(), priceCents: cents(price || '0'), eta: eta.join('; ') };
+            })
+          }
         }
       });
       done('Configurações salvas.');

@@ -101,3 +101,7 @@ body.admin-mode main{min-height:100vh}
   .admin-content>section{padding:20px;border-radius:18px}
   .admin-user-chip small{max-width:70vw}
 }
+.admin-role-badge{font-size:.78rem;font-weight:700;letter-spacing:.02em;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted,#6b5a52);background:#fff}
+.admin-role-badge.is-admin{color:#fff;background:#5b2333;border-color:#5b2333}
+.admin-list [data-customer-role]{margin-left:auto}
+.admin-list [data-customer-role]:disabled{opacity:.45;cursor:not-allowed}
