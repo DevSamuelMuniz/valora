@@ -1,28 +1,34 @@
+import { json, session, mutation, requireAccount, errorJson, ApiError, store } from '../_utils.js';
+import { withCookies, clearSessionCookies, authRequest, currentIdentity } from '../_supabase.js';
+import { fetch as cart } from './_cart.js';
+import { fetch as exportAccount } from './_export.js';
+import { fetch as favorites } from './_favorites.js';
+import { fetch as orders } from './_orders.js';
+import { fetch as sync } from './_sync.js';
+
+const sections = { cart, export: exportAccount, favorites, orders, sync };
+
 /**
- * DELETE /api/account
- * Apaga dados da conta (checkouts, importações, favoritos, sacola, conta).
+ * Função única de conta (limite de 12 funções do plano Hobby).
+ * As rotas /api/account/<section> são reescritas para ?section=<section>
+ * no vercel.json; sem section, apaga os dados da loja e encerra a sessão.
  */
-
-import { json, session, mutation, requireAccount, SECURITY, ApiError } from '../_utils.js';
-import { db } from '../../db.js';
-
-export default async function handler(request) {
-  if (request.method !== 'DELETE') {
-    return json({ error: 'Método não permitido.' }, 405);
+export async function fetch(request) {
+  const section = new URL(request.url).searchParams.get('section');
+  if (section) {
+    const target = sections[section];
+    if (!target) return errorJson(new ApiError(404, 'Recurso não encontrado.'));
+    return target(request);
   }
   try {
-    const sess = await session(request);
-    mutation(request, sess);
+    if (request.method !== 'DELETE') throw new ApiError(405, 'Método não permitido.');
+    mutation(request, session(request));
     const user = await requireAccount(request);
-    await db.batch([
-      db.prepare('DELETE FROM checkouts WHERE account_id = ?').bind(user.id),
-      db.prepare('DELETE FROM account_imports WHERE account_id = ?').bind(user.id),
-      db.prepare('DELETE FROM account_favorites WHERE account_id = ?').bind(user.id),
-      db.prepare('DELETE FROM account_cart WHERE account_id = ?').bind(user.id),
-      db.prepare('DELETE FROM accounts WHERE id = ?').bind(user.id)
-    ]);
-    return json({ deleted: true });
-  } catch (e) {
-    return json({ error: e instanceof ApiError ? e.message : 'Não foi possível concluir agora. Tente novamente.' }, e.status || 500);
+    await store.deleteAccountData(user.id);
+    const { accessToken } = await currentIdentity(request);
+    if (accessToken) await authRequest('/logout?scope=local', { method: 'POST', accessToken }).catch(() => null);
+    return json({ deleted: true }, 200, withCookies({}, clearSessionCookies()));
+  } catch (error) {
+    return errorJson(error);
   }
 }

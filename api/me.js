@@ -1,17 +1,18 @@
-/**
- * GET /api/me
- * Identidade do usuário (autenticação via ChatGPT/OAI headers).
- */
+import { json, errorJson, accountState, store, legacyAccountId } from './_utils.js';
+import { currentIdentity, withCookies, supabaseConfig } from './_supabase.js';
 
-import { json, identity, requireAccount, accountState, SECURITY, ApiError } from './_utils.js';
-
-export default async function handler(request) {
+export async function fetch(request) {
   try {
-    const user = await identity(request);
-    if (!user) return json({ authenticated: false });
-    await requireAccount(request);
-    return json({ authenticated: true, user: { id: user.id, email: user.email }, ...(await accountState(user)) });
-  } catch (e) {
-    return json({ error: e instanceof ApiError ? e.message : 'Não foi possível concluir agora. Tente novamente.' }, e.status || 500);
+    if (!supabaseConfig().configured) return json({ authenticated: false, authConfigured: false });
+    const { user, cookies } = await currentIdentity(request);
+    if (!user) return json({ authenticated: false, authConfigured: true }, 200, withCookies({}, cookies));
+    await store.upsertProfile(user, await legacyAccountId(request));
+    return json(
+      { authenticated: true, authConfigured: true, user, ...(await accountState(user)) },
+      200,
+      withCookies({}, cookies)
+    );
+  } catch (error) {
+    return errorJson(error);
   }
 }

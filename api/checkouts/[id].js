@@ -1,20 +1,12 @@
-/**
- * GET /api/checkouts/:id
- * Detalhes de um checkout.
- */
+import { json, requireAccount, owned, checkoutView, errorJson } from '../_utils.js';
+import { withCookies } from '../_supabase.js';
 
-import { json, session, mutation, requireAccount, owned, checkoutView, SECURITY, ApiError } from '../_utils.js';
-import { db } from '../../db.js';
-
-export default async function handler(request, { params = {} }) {
+export async function fetch(request, { params = {} } = {}) {
   try {
-    const sess = await session(request);
-    mutation(request, sess);
     const user = await requireAccount(request);
-    sess.owner = user.id;
-    const row = await owned(db, params.id, sess.owner);
-    return json(checkoutView(row));
-  } catch (e) {
-    return json({ error: e instanceof ApiError ? e.message : 'Não foi possível concluir agora. Tente novamente.' }, e.status || 500);
+    const row = await owned(params.id, user.id);
+    return json(checkoutView(row), 200, withCookies({}, user.cookies));
+  } catch (error) {
+    return errorJson(error);
   }
 }
