@@ -1,25 +1,18 @@
-/**
- * PATCH /api/checkouts/:id/shipping
- * Define a opção de entrega do checkout.
- */
+import { json, body, session, mutation, requireAccount, owned, checkoutView, shippingOptions, errorJson, ApiError, store } from '../../_utils.js';
+import { withCookies } from '../../_supabase.js';
 
-import { json, body, session, mutation, requireAccount, owned, checkoutView, shippingOptions, SECURITY, ApiError } from '../../_utils.js';
-import { db } from '../../../db.js';
-
-export default async function handler(request, { params = {} }) {
+export default async function handler(request, { params = {} } = {}) {
   try {
-    const sess = await session(request);
-    mutation(request, sess);
+    mutation(request, session(request));
     const user = await requireAccount(request);
-    sess.owner = user.id;
-    const row = await owned(db, params.id, sess.owner);
+    const row = await owned(params.id, user.id);
     if (row.status !== 'draft') throw new ApiError(409, 'Esta demonstração já foi concluída.');
     const data = await body(request);
     const shipping = shippingOptions.find((s) => s.id === data.shippingId);
     if (!shipping) throw new ApiError(422, 'Selecione uma entrega válida.');
-    await db.prepare("UPDATE checkouts SET shipping_id = ?, shipping = ? WHERE id = ? AND owner_hash = ? AND status = 'draft'").bind(shipping.id, shipping.price, row.id, sess.owner).run();
-    return json(checkoutView(await owned(db, row.id, sess.owner)));
-  } catch (e) {
-    return json({ error: e instanceof ApiError ? e.message : 'Não foi possível concluir agora. Tente novamente.' }, e.status || 500);
+    const updated = await store.updateCheckout(user.id, row.id, { shipping_id: shipping.id, shipping: shipping.price });
+    return json(checkoutView(updated || row), 200, withCookies({}, user.cookies));
+  } catch (error) {
+    return errorJson(error);
   }
 }

@@ -2,9 +2,10 @@
 
 ## Implementado nesta entrega
 
-- Worker de aplicação e banco D1 provisionado pela hospedagem Sites, preservando o acesso privado.
+- Autenticação por e-mail/senha no Supabase Auth, com confirmação por link de uso único, recuperação de senha e sessão persistente em cookies HttpOnly (ver SUPABASE.md).
+- Sacola, favoritos, importações, checkouts/pedidos e avaliações no Postgres do Supabase, acessados só pelo servidor com a chave secreta; RLS ligada sem acesso público.
 - Catálogo compartilhado com validação de preço e quantidade no servidor.
-- Sessões com cookie `__Host-`, Secure, HttpOnly e SameSite=Lax; somente hash do token no banco.
+- Cookies `__Host-`, Secure, HttpOnly e SameSite=Lax para sessão da conta e CSRF da sessão anônima.
 - Checkouts com UUID v4, autorização por proprietário da sessão, expiração em 24 horas e criação idempotente.
 - Páginas de produto, sacola, checkout, resumo de simulação e privacidade.
 - Cotação de frete demonstrativa; seleção e total conferidos no servidor.

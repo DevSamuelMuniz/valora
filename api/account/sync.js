@@ -1,19 +1,18 @@
+import { json, body, session, mutation, requireAccount, accountState, findProduct, priceCart, products, errorJson, ApiError, UUID, store } from '../_utils.js';
+import { withCookies } from '../_supabase.js';
+
 /**
- * GET /api/account/sync (POST)
- * Sincroniza sacola e favoritos do navegador com a conta.
+ * Migração do navegador para a conta: sacola e favoritos de visitante são
+ * combinados com os da conta (maior quantidade vence, sem duplicar em retry).
  */
-
-import { json, body, session, mutation, requireAccount, accountState, findProduct, priceCart, products, SECURITY, ApiError } from '../_utils.js';
-import { db } from '../../db.js';
-
 export default async function handler(request) {
   try {
-    const sess = await session(request);
-    mutation(request, sess);
+    mutation(request, session(request));
     const user = await requireAccount(request);
     const data = await body(request);
     if (!UUID.test(data.importId || '')) throw new ApiError(422, 'Identificação de sincronização inválida.');
-    if (!Array.isArray(data.cart) || data.cart.length > products.length || !Array.isArray(data.favorites) || data.favorites.length > products.length) {
+    if (!Array.isArray(data.cart) || data.cart.length > products.length ||
+        !Array.isArray(data.favorites) || data.favorites.length > products.length) {
       throw new ApiError(422, 'Itens inválidos para sincronizar.');
     }
     let lines = [];
@@ -23,15 +22,17 @@ export default async function handler(request) {
     if (data.favorites.some((id) => !findProduct(id)) || new Set(data.favorites).size !== data.favorites.length) {
       throw new ApiError(422, 'Favoritos inválidos.');
     }
-    const missing = 'NOT EXISTS (SELECT 1 FROM account_imports WHERE account_id = ? AND import_id = ?)';
-    const queries = lines.map((p) =>
-      db.prepare(`INSERT INTO account_cart (account_id, product_id, quantity) SELECT ?, ?, ? WHERE ${missing} ON CONFLICT(account_id, product_id) DO UPDATE SET quantity = MAX(account_cart.quantity, excluded.quantity)`).bind(user.id, p.id, p.quantity, user.id, data.importId)
-    );
-    queries.push(...data.favorites.map((id) => db.prepare(`INSERT OR IGNORE INTO account_favorites (account_id, product_id) SELECT ?, ? WHERE ${missing}`).bind(user.id, id, user.id, data.importId)));
-    queries.push(db.prepare('INSERT OR IGNORE INTO account_imports (account_id, import_id, created_at) VALUES (?, ?, ?)').bind(user.id, data.importId, Date.now()));
-    await db.batch(queries);
-    return json(await accountState(user));
-  } catch (e) {
-    return json({ error: e instanceof ApiError ? e.message : 'Não foi possível concluir agora. Tente novamente.' }, e.status || 500);
+    if (!(await store.importSeen(user.id, data.importId))) {
+      const current = await accountState(user);
+      const currentQty = Object.fromEntries(current.cart.map((item) => [item.id, item.quantity]));
+      for (const line of lines) {
+        await store.setCartItem(user.id, line.id, Math.max(currentQty[line.id] || 0, line.quantity));
+      }
+      for (const id of data.favorites) await store.setFavorite(user.id, id, true);
+      await store.markImport(user.id, data.importId);
+    }
+    return json(await accountState(user), 200, withCookies({}, user.cookies));
+  } catch (error) {
+    return errorJson(error);
   }
 }

@@ -6,11 +6,9 @@
   "description": "Loja de demonstração Valora Beauty — maquiagem e cuidados com a pele",
   "scripts": {
     "dev": "vercel dev",
-    "build": "echo \"Site estático + funções serverless: não há passo de compilação\"",
-    "deploy": "vercel --prod"
-  },
-  "dependencies": {
-    "@vercel/node": "^4"
+    "build": "node --check public/app.js && node --check public/auth.js && node --check public/customer.js && node --check public/network.js && for f in $(find api -name \"*.js\"); do node --check \"$f\" || exit 1; done && echo \"Valora: sintaxe OK (site estático + funções serverless)\"",
+    "deploy": "vercel --prod",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=18"

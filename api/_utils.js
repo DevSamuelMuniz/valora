@@ -1,11 +1,16 @@
 /**
- * api/_utils.js
- * Utilitários compartilhados pelas funções serverless da API (não é exposta como endpoint).
- * Replica o comportamento do Worker original usando o banco em memória (db.js).
+ * Utilitários compartilhados pelas funções serverless da API.
+ *
+ * Identidade: Supabase Auth (cookies HttpOnly, ver _supabase.js).
+ * Dados da conta/pedidos: Postgres do Supabase via PostgREST (service role).
+ * Sessão de compra anônima: cookie CSRF double-submit, sem estado no servidor.
  */
 
-import { db, hash, UUID, SESSION_SECONDS } from '../db.js';
 import { products, findProduct, priceCart, shippingOptions } from '../public/catalog.js';
+import { currentIdentity, parseCookies, store, AuthConfigError } from './_supabase.js';
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const SESSION_SECONDS = 86400;
 
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
@@ -16,18 +21,35 @@ const SECURITY = {
   'Cache-Control': 'no-store'
 };
 
-class ApiError extends Error {
-  constructor(status, message) {
+export class ApiError extends Error {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
   }
 }
 
 export function json(data, status = 200, extra = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8', ...extra }
-  });
+  const headers = new Headers({ ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' });
+  const extraHeaders = extra instanceof Headers ? extra : new Headers(extra);
+  for (const [name, value] of extraHeaders.entries()) {
+    if (name.toLowerCase() !== 'set-cookie') headers.set(name, value);
+  }
+  const setCookies = typeof extraHeaders.getSetCookie === 'function'
+    ? extraHeaders.getSetCookie()
+    : [extraHeaders.get('set-cookie')].filter(Boolean);
+  for (const value of setCookies) headers.append('Set-Cookie', value);
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+export function errorJson(error) {
+  const status = error?.status || 500;
+  const message = error instanceof ApiError || error instanceof AuthConfigError
+    ? error.message
+    : 'Não foi possível concluir agora. Tente novamente.';
+  const payload = { error: message };
+  if (error?.code) payload.code = error.code;
+  return json(payload, status);
 }
 
 export async function body(request) {
@@ -39,6 +61,7 @@ export async function body(request) {
   } catch {
     throw new ApiError(400, 'Solicitação inválida.');
   }
+  if (text.length > 64 * 1024) throw new ApiError(413, 'Solicitação muito grande.');
   try {
     const value = JSON.parse(text);
     if (!value || Array.isArray(value) || typeof value !== 'object') throw Error();
@@ -48,13 +71,24 @@ export async function body(request) {
   }
 }
 
-export async function session(request) {
-  const cookie = request.headers.get('Cookie')?.split(';').map((s) => s.trim()).find((s) => s.startsWith('__Host-valora='))?.split('=')[1];
-  if (!cookie || !UUID.test(cookie)) throw new ApiError(401, 'Sua sessão expirou. Atualize a página para continuar.');
-  const owner = await hash(cookie);
-  const row = await db.prepare('SELECT * FROM sessions WHERE id_hash = ? AND expires_at > ?').bind(owner, Date.now()).first();
-  if (!row) throw new ApiError(401, 'Sua sessão expirou. Atualize a página para continuar.');
-  return { ...row, owner };
+export async function hash(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* Sessão anônima (CSRF double-submit) */
+
+export const CSRF_COOKIE = '__Host-valora-csrf';
+
+export function csrfCookieValue(request) {
+  const value = parseCookies(request)[CSRF_COOKIE];
+  return value && UUID.test(value) ? value : null;
+}
+
+export function session(request) {
+  const csrf = csrfCookieValue(request);
+  if (!csrf) throw new ApiError(401, 'Sua sessão expirou. Atualize a página para continuar.');
+  return { csrf, owner: null };
 }
 
 export function mutation(request, sess) {
@@ -64,58 +98,56 @@ export function mutation(request, sess) {
   }
 }
 
-export async function identity(request) {
-  const id = request.headers.get('oai-authenticated-user-id');
-  if (!id) return null;
-  return { id: await hash('valora-account:' + id), email: request.headers.get('oai-authenticated-user-email') || '' };
+export function requireSameOrigin(request) {
+  if (request.headers.get('Origin') !== new URL(request.url).origin) {
+    throw new ApiError(403, 'Não foi possível validar esta solicitação. Atualize a página.');
+  }
 }
 
-export async function requireAccount(request) {
-  const user = await identity(request);
-  if (!user) throw new ApiError(401, 'Entre na sua conta para continuar.');
-  await db.prepare('INSERT OR IGNORE INTO accounts (id, created_at) VALUES (?, ?)').bind(user.id, Date.now()).run();
+/* Conta (Supabase Auth + Postgres) */
+
+export async function legacyAccountId(request) {
+  const id = request.headers.get('oai-authenticated-user-id');
+  return id ? hash(`valora-account:${id}`) : null;
+}
+
+export async function identity(request) {
+  const { user } = await currentIdentity(request);
   return user;
 }
 
-export async function accountState(user) {
-  const [cartRows, favRows] = await Promise.all([
-    db.prepare('SELECT product_id AS id, quantity FROM account_cart WHERE account_id = ? ORDER BY product_id').bind(user.id).all(),
-    db.prepare('SELECT product_id AS id FROM account_favorites WHERE account_id = ? ORDER BY product_id').bind(user.id).all()
-  ]);
-  return {
-    cart: cartRows.results || [],
-    favorites: (favRows.results || []).map((p) => p.id)
-  };
+export async function requireAccount(request) {
+  const { user, cookies } = await currentIdentity(request);
+  if (!user) throw new ApiError(401, 'Entre na sua conta para continuar.');
+  await store.upsertProfile(user, await legacyAccountId(request));
+  return { ...user, cookies };
 }
 
-export async function owned(dbInstance, id, owner) {
-  if (!UUID.test(id)) throw new ApiError(404, 'Pedido não encontrado.');
-  const row = await dbInstance.prepare('SELECT * FROM checkouts WHERE id = ? AND account_id = ? AND expires_at > ?').bind(id, owner, Date.now()).first();
+export async function accountState(user) {
+  const [cart, favorites] = await Promise.all([store.cart(user.id), store.favorites(user.id)]);
+  return { cart, favorites };
+}
+
+export async function owned(id, accountId) {
+  if (!UUID.test(id || '')) throw new ApiError(404, 'Pedido não encontrado.');
+  const row = await store.checkoutById(accountId, id);
   if (!row) throw new ApiError(404, 'Pedido não encontrado ou prazo da demonstração encerrado.');
   return row;
 }
 
 export function checkoutView(row) {
-  const cart = JSON.parse(row.cart_json || '[]');
+  const items = Array.isArray(row.cart_json) ? row.cart_json : JSON.parse(row.cart_json || '[]');
   return {
     id: row.id,
-    items: cart,
+    items,
     shippingId: row.shipping_id,
     subtotal: row.subtotal,
-    shipping: row.shipping,
-    total: row.subtotal + row.shipping,
+    shipping: row.shipping || 0,
+    total: row.subtotal + (row.shipping || 0),
     status: row.status,
-    expiresAt: row.expires_at,
+    expiresAt: Number(row.expires_at),
     demo: true
   };
 }
 
-export function setSessionCookie(resHeaders, token, maxAge = SESSION_SECONDS) {
-  resHeaders.set('Set-Cookie', `__Host-valora=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`);
-}
-
-export function clearSessionCookie(resHeaders) {
-  resHeaders.set('Set-Cookie', '__Host-valora=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0');
-}
-
-export { products, findProduct, priceCart, shippingOptions, SECURITY, ApiError };
+export { products, findProduct, priceCart, shippingOptions, SECURITY, store };

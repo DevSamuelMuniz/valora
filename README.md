@@ -2,24 +2,22 @@
 
 Loja de demonstração com identidade vinho e champanhe, catálogo de maquiagem e cuidados com a pele.
 
-## ⚠️ Adaptação para Vercel
+## Autenticação e banco (Supabase)
 
-Este projeto foi originalmente desenvolvido para **Cloudflare Workers + D1** (banco `env.DB`). Para rodar no **Vercel**, foi adaptado:
+Login/cadastro com e-mail e senha usam **Supabase Auth**; sacola, favoritos
+e pedidos ficam no **Postgres** do Supabase. O navegador só fala com
+`/api/*` e a sessão fica em cookies HttpOnly — a chave secreta nunca vai
+para o frontend.
 
-- O frontend estático (`public/`) é servido diretamente pelo Vercel.
-- A API do Worker foi convertida em **serverless functions** em `api/` (`@vercel/node`).
-- O banco D1 foi substituído por um **banco em memória** (`db.js`) para demonstração.
-- `vercel.json` define as rotas de fallback (SPA) e de arquivos estáticos.
-
-### Limitação do banco em memória
-
-Funções serverless do Vercel são **stateless**. Dados gravados no banco em memória persistem apenas enquanto a instância da função estiver "quente" (reusada). Em um **cold start** o estado é resetado (sessões, checkouts e pedidos não sobrevivem à reinicialização).
-
-Para produção, substitua `db.js` por um banco persistente (Vercel Postgres, Neon, Supabase etc.) mantendo a mesma interface (`prepare`, `bind`, `first`, `all`, `run`, `batch`).
+Para ligar num ambiente novo, siga **[SUPABASE.md](SUPABASE.md)**:
+criar o projeto, rodar a migração em `supabase/migrations/`, configurar
+Site URL/redirects, templates de e-mail, SMTP e as variáveis da Vercel
+(modelo em `.env.example`). Sem as variáveis, as telas de conta avisam que
+a autenticação ainda não foi configurada, em vez de quebrar.
 
 ## Executar localmente
 
-Node.js 18 ou superior. Sem dependências npm.
+Node.js 18 ou superior. Sem dependências npm. Copie `.env.example` para `.env` e preencha as chaves do Supabase para testar login/cadastro.
 
 ```bash
 npm install -g vercel
@@ -51,7 +49,9 @@ vercel --prod
 - `/privacidade`: tratamento de dados da prévia e exclusão da própria sessão.
 - `/conta`: meus pedidos, sacola, favoritos, dados e privacidade.
 - `/favoritos`: produtos salvos.
-- `/entrar`, `/cadastro`: login com ChatGPT.
+- `/entrar`, `/cadastro`: login e cadastro com e-mail e senha (Supabase Auth).
+- `/confirmar-conta`: confirmação do e-mail pelo link enviado.
+- `/recuperar-senha`, `/redefinir-senha`: recuperação de senha.
 
 Todos os produtos, marcas, preços e fotos são ilustrativos. Frete não consulta transportadora. Pagamento não está conectado: nenhuma cobrança é criada.
 
@@ -60,8 +60,10 @@ Todos os produtos, marcas, preços e fotos são ilustrativos. Frete não consult
 ```
 public/        # Frontend estático (HTML, CSS, JS, imagens)
 api/           # Serverless functions da API (@vercel/node)
-api/_utils.js  # Utilitários compartilhados (banco, sessão, CSRF, JSON)
-db.js          # Banco em memória para demonstração
+api/_utils.js  # Utilitários compartilhados (sessão CSRF, conta, JSON)
+api/_supabase.js # Supabase Auth + Postgres (somente servidor)
+api/auth/      # Cadastro, login, confirmação, recuperação, logout
+supabase/      # Migração SQL das tabelas da conta
 vercel.json    # Rotas e config do Vercel
 package.json   # Scripts e engine Node
 ```
