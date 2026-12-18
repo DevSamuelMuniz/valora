@@ -1,10 +1,11 @@
 /**
  * Painel admin da Valora — somente servidor.
  *
- * Acesso: sessão Supabase (cookies HttpOnly) + e-mail confirmado na
- * allowlist ADMIN_EMAILS (separados por vírgula). Sem a variável, valem os
- * e-mails padrão da loja/Samuel; para trocar, basta definir ADMIN_EMAILS
- * na Vercel. Nenhuma senha separada: o admin entra em /entrar.
+ * Acesso: sessão Supabase (cookies HttpOnly), e-mail confirmado e
+ * profiles.role='admin' no Postgres. ADMIN_EMAILS é só bootstrap/
+ * recuperação: promove a conta apenas enquanto ainda não existe nenhum
+ * admin persistido; depois disso, remover um admin no painel não é
+ * desfeito pela allowlist. Nenhuma senha separada: o admin entra em /entrar.
  *
  * Consolidado em /api/me?section=admin (rewrite /api/admin) para não
  * estourar o limite de 12 funções do plano Hobby da Vercel.
@@ -12,8 +13,10 @@
 import { json, body, session, mutation, errorJson, ApiError, UUID } from './_utils.js';
 import { currentIdentity, withCookies, dbRequest } from './_supabase.js';
 import { catalogOrFallback, productView } from './_catalog.js';
+import { normalizeShipping, DEFAULT_SHIPPING } from './_shipping.js';
 
-const DEFAULT_ADMINS = ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com'];
+const DEFAULT_ADMINS = ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com', 'devsamuelmuniz@hotmail.com'];
+const ROLES = ['admin', 'customer'];
 const ORDER_STATUSES = ['draft', 'demo_completed', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled'];
 const REVIEW_STATUSES = ['pending', 'approved', 'rejected'];
 
@@ -23,16 +26,50 @@ export function adminEmails() {
   return configured.length ? configured : DEFAULT_ADMINS;
 }
 
-export function isAdmin(user) {
+export function isBootstrapAdmin(user) {
   return Boolean(user?.email && user.emailConfirmed &&
     adminEmails().includes(user.email.trim().toLowerCase()));
+}
+
+/** Compatibilidade síncrona (testes/allowlist); a decisão real é resolveRole. */
+export function isAdmin(user) {
+  return Boolean(user?.emailConfirmed && (user.role === 'admin' || isBootstrapAdmin(user)));
+}
+
+function missingRoleColumn(error) {
+  const detail = JSON.stringify(error?.detail || '');
+  return detail.includes('role') && (detail.includes('42703') || detail.includes('PGRST204') || detail.includes('column'));
+}
+
+/**
+ * Role persistente em profiles.role. Antes da migração, cai para a
+ * allowlist para não trancar o painel. Com a coluna presente, a allowlist
+ * só promove se ainda não houver nenhum admin (bootstrap/recuperação).
+ */
+export async function resolveRole(user) {
+  if (!user?.emailConfirmed) return 'customer';
+  try {
+    const rows = await dbRequest(`profiles?id=eq.${encodeURIComponent(user.id)}&select=id,email,role&limit=1`);
+    if (rows?.[0]?.role === 'admin') return 'admin';
+    if (!isBootstrapAdmin(user)) return 'customer';
+    const admins = await dbRequest('profiles?role=eq.admin&select=id&limit=1');
+    if (admins?.length) return 'customer';
+    await dbRequest(`profiles?id=eq.${encodeURIComponent(user.id)}`, {
+      method: 'PATCH', body: { role: 'admin', updated_at: new Date().toISOString() }, prefer: 'return=minimal'
+    });
+    return 'admin';
+  } catch (error) {
+    if (missingRoleColumn(error)) return isBootstrapAdmin(user) ? 'admin' : 'customer';
+    throw error;
+  }
 }
 
 async function requireAdmin(request) {
   const { user, cookies } = await currentIdentity(request);
   if (!user) throw new ApiError(401, 'Entre na sua conta para acessar o painel.');
-  if (!isAdmin(user)) throw new ApiError(403, 'Esta conta não tem acesso ao painel da loja.');
-  return { ...user, cookies };
+  const role = await resolveRole(user);
+  if (role !== 'admin') throw new ApiError(403, 'Esta conta não tem acesso ao painel da loja.');
+  return { ...user, role, isAdmin: true, cookies };
 }
 
 const enc = encodeURIComponent;
@@ -107,11 +144,12 @@ async function dashboard() {
   };
 }
 
-async function listAll() {
+async function listAll(currentUser) {
   const [catalog, orders, profiles, reviews, settingsRows] = await Promise.all([
     catalogOrFallback({ includeInactive: true }),
     dbRequest('checkouts?select=*&order=created_at.desc&limit=200').catch(() => []),
-    dbRequest('profiles?select=id,email,full_name,created_at&order=created_at.desc&limit=500').catch(() => []),
+    dbRequest('profiles?select=id,email,full_name,role,created_at&order=created_at.desc&limit=500')
+      .catch(() => dbRequest('profiles?select=id,email,full_name,created_at&order=created_at.desc&limit=500').catch(() => [])),
     dbRequest('reviews?select=id,product_id,rating,comment,status,created_at&order=created_at.desc&limit=200').catch(() => []),
     dbRequest('store_settings?id=eq.1&select=settings&limit=1').catch(() => [])
   ]);
@@ -125,12 +163,20 @@ async function listAll() {
       customerEmail: emails[row.account_id] || '',
       items: Array.isArray(row.cart_json) ? row.cart_json : [],
       subtotal: row.subtotal, shipping: row.shipping || 0,
+      shippingMethod: row.shipping_method || '', shippingLabel: row.shipping_label || '',
+      shippingCity: row.shipping_city || '', shippingState: row.shipping_state || '',
+      shippingCep: row.shipping_cep || '', shippingEta: row.shipping_eta || '',
       total: row.subtotal + (row.shipping || 0),
       status: row.status, createdAt: Number(row.created_at)
     })),
-    customers: profiles || [],
+    customers: (profiles || []).map((profile) => ({
+      ...profile,
+      role: profile.role === 'admin' ? 'admin' : 'customer',
+      isAdmin: profile.role === 'admin',
+      isSelf: profile.id === currentUser.id
+    })),
     reviews: reviews || [],
-    settings: settingsRows?.[0]?.settings || {}
+    settings: { ...(settingsRows?.[0]?.settings || {}), shipping: normalizeShipping(settingsRows?.[0]?.settings?.shipping) }
   };
 }
 
@@ -143,7 +189,7 @@ export async function adminFetch(request) {
     const reply = (data, status = 200) => json(data, status, withCookies({}, user.cookies));
 
     if (request.method === 'GET') {
-      if (resource === 'overview') return reply({ admin: user.email, ...(await listAll()) });
+      if (resource === 'overview') return reply({ admin: user.email, adminId: user.id, ...(await listAll(user)) });
       throw new ApiError(404, 'Recurso não encontrado.');
     }
 
@@ -214,13 +260,47 @@ export async function adminFetch(request) {
       return reply({ deleted: true });
     }
 
+    if (resource === 'customers' && request.method === 'PATCH') {
+      if (!UUID.test(id)) throw new ApiError(422, 'Cliente inválido.');
+      if (!ROLES.includes(data.role)) throw new ApiError(422, 'Role inválida.');
+      if (id === user.id && data.role !== 'admin') {
+        throw new ApiError(409, 'Você não pode remover o seu próprio acesso de administrador.');
+      }
+      let rows;
+      try {
+        rows = await dbRequest('rpc/set_customer_role', {
+          method: 'POST',
+          body: { actor_id: user.id, target_id: id, new_role: data.role }
+        });
+      } catch (error) {
+        const detail = JSON.stringify(error?.detail || '');
+        if (detail.includes('last_admin')) throw new ApiError(409, 'Não é possível remover o último administrador da loja.');
+        if (detail.includes('self_demotion')) throw new ApiError(409, 'Você não pode remover o seu próprio acesso de administrador.');
+        if (detail.includes('actor_not_admin')) throw new ApiError(403, 'Esta conta não tem acesso ao painel da loja.');
+        if (detail.includes('customer_not_found')) throw new ApiError(404, 'Cliente não encontrado.');
+        if (detail.includes('invalid_role')) throw new ApiError(422, 'Role inválida.');
+        if (detail.includes('set_customer_role') || detail.includes('PGRST202')) {
+          throw new ApiError(503, 'Rode a migração de roles no Supabase para gerenciar administradores.');
+        }
+        throw error;
+      }
+      const customer = Array.isArray(rows) ? rows[0] : rows;
+      if (!customer) throw new ApiError(404, 'Cliente não encontrado.');
+      return reply({ customer: { ...customer, isAdmin: customer.role === 'admin', isSelf: customer.id === user.id } });
+    }
+
     if (resource === 'settings' && request.method === 'PUT') {
+      const shipping = normalizeShipping(data.shipping || { freeShippingFromCents: data.freeShippingFromCents ?? 0 });
+      if (data.shipping?.zones && (!Array.isArray(data.shipping.zones) || data.shipping.zones.length > 50)) {
+        throw new ApiError(422, 'Zonas de motoboy inválidas.');
+      }
       const settings = {
         storeName: text(data.storeName, 80, 'o nome da loja') || 'Valora Beauty',
         whatsapp: text(data.whatsapp, 30, 'o WhatsApp'),
         instagram: text(data.instagram, 60, 'o Instagram'),
         announcement: text(data.announcement, 200, 'o aviso da loja'),
-        freeShippingFromCents: intIn(data.freeShippingFromCents ?? 0, 0, 10000000, 'Frete grátis a partir de')
+        freeShippingFromCents: shipping.freeShippingFromCents,
+        shipping
       };
       await dbRequest('store_settings?on_conflict=id', {
         method: 'POST',
