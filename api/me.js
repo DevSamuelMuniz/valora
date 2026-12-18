@@ -1,6 +1,6 @@
 import { json, errorJson, accountState, store, legacyAccountId } from './_utils.js';
 import { currentIdentity, withCookies, supabaseConfig } from './_supabase.js';
-import { adminFetch } from './_admin.js';
+import { adminFetch, isAdmin } from './_admin.js';
 import { catalogOrFallback } from './_catalog.js';
 
 /**
@@ -29,8 +29,9 @@ export async function fetch(request) {
     const { user, cookies } = await currentIdentity(request);
     if (!user) return json({ authenticated: false, authConfigured: true }, 200, withCookies({}, cookies));
     await store.upsertProfile(user, await legacyAccountId(request));
+    const admin = isAdmin(user);
     return json(
-      { authenticated: true, authConfigured: true, user, ...(await accountState(user)) },
+      { authenticated: true, authConfigured: true, user: { ...user, isAdmin: admin, role: admin ? 'admin' : 'customer' }, isAdmin: admin, role: admin ? 'admin' : 'customer', ...(await accountState(user)) },
       200,
       withCookies({}, cookies)
     );

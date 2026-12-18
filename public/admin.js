@@ -31,25 +31,37 @@ export async function adminPage({ main, esc, api, money, toast }) {
   const cents = (value) => Math.round(Number(String(value).replace(',', '.')) * 100) || 0;
   const reais = (value) => (value / 100).toFixed(2).replace('.', ',');
 
-  main.innerHTML = `<section class="wrap page-space admin-page">
-    <div class="section-head"><div><p class="section-note">Painel da loja</p>
-      <h1>Gerenciar a Valora</h1>
-      <p class="muted">${esc(data.admin)} · catálogo ${data.source === 'database' ? 'no banco de dados' : 'estático (rode a migração do admin no Supabase)'}</p></div>
-      <a class="text-link" href="/">Ver a loja</a></div>
-
-    <div class="admin-metrics">
-      ${[['Produtos ativos', m.activeProducts], ['Estoque baixo', m.lowStock],
-         ['Pedidos', m.orders], ['Receita (pedidos)', money(m.revenueCents)],
-         ['Clientes', m.customers], ['Avaliações pendentes', m.pendingReviews]]
-        .map(([label, value]) => `<article><strong>${esc(value)}</strong><span>${label}</span></article>`).join('')}
-    </div>
-
-    <nav class="account-tabs admin-tabs" aria-label="Seções do painel">
-      ${[['produtos', 'Produtos'], ['categorias', 'Categorias'], ['pedidos', 'Pedidos'],
-         ['clientes', 'Clientes'], ['avaliacoes', 'Avaliações'], ['config', 'Configurações']]
-        .map(([id, label], i) => `<button type="button" data-tab="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}
-    </nav>
-    <p class="form-message" id="admin-message" role="status"></p>
+  const sections = [['produtos', 'Produtos'], ['categorias', 'Categorias'], ['pedidos', 'Pedidos'],
+    ['clientes', 'Clientes'], ['avaliacoes', 'Avaliações'], ['config', 'Configurações']];
+  main.innerHTML = `<div class="admin-shell">
+    <aside class="admin-sidebar">
+      <a class="admin-brand" href="/" aria-label="Valora Beauty, voltar para a loja">
+        <img src="/assets/logo-gold.webp" width="150" height="81" alt="Valora Beauty">
+      </a>
+      <p class="admin-sidebar-note">Painel da loja</p>
+      <nav class="admin-nav" aria-label="Seções do painel">
+        ${sections.map(([id, label], i) => `<button type="button" data-tab="${id}" aria-pressed="${i === 0}"><span>${label}</span></button>`).join('')}
+      </nav>
+      <div class="admin-sidebar-foot">
+        <a href="/conta">Minha conta</a>
+        <a href="/">Ver a loja</a>
+      </div>
+    </aside>
+    <div class="admin-main">
+      <header class="admin-topbar">
+        <div><p class="section-note">Administração</p><h1>Gerenciar a Valora</h1></div>
+        <div class="admin-user-chip"><span class="admin-avatar" aria-hidden="true">${esc((data.admin || 'V').slice(0, 1).toUpperCase())}</span>
+          <span><strong>Admin</strong><small>${esc(data.admin)}</small></span></div>
+      </header>
+      <div class="admin-content">
+        <p class="admin-source">Catálogo ${data.source === 'database' ? 'no banco de dados' : 'estático (rode a migração do admin no Supabase)'}</p>
+        <div class="admin-metrics">
+          ${[['Produtos ativos', m.activeProducts], ['Estoque baixo', m.lowStock],
+             ['Pedidos', m.orders], ['Receita (pedidos)', money(m.revenueCents)],
+             ['Clientes', m.customers], ['Avaliações pendentes', m.pendingReviews]]
+            .map(([label, value]) => `<article><strong>${esc(value)}</strong><span>${label}</span></article>`).join('')}
+        </div>
+        <p class="form-message" id="admin-message" role="status"></p>
 
     <section data-panel="produtos">
       <div class="section-head"><h2>Produtos</h2>
@@ -153,10 +165,11 @@ export async function adminPage({ main, esc, api, money, toast }) {
           <input name="freeShippingFrom" inputmode="decimal" value="${reais(data.settings.freeShippingFromCents || 0)}"></label>
         <button class="button" type="submit">Salvar configurações</button>
       </form>
-      <p class="fine">Quem pode entrar neste painel: e-mails da allowlist ADMIN_EMAILS na Vercel
-        (padrão: atendimento.valorabeauty@gmail.com e devsamuelmuniz@gmail.com), com a senha da própria conta.</p>
+      <p class="fine">Quem pode entrar neste painel: contas com role admin (allowlist ADMIN_EMAILS na Vercel), com a senha da própria conta.</p>
     </section>
-  </section>`;
+      </div>
+    </div>
+  </div>`;
 
   const message = main.querySelector('#admin-message');
   const done = (text) => { message.textContent = text; toast(text); };

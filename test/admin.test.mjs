@@ -34,7 +34,9 @@ const tables = {
     rating: 5, comment: 'Amei o produto, recomendo demais!', status: 'pending',
     created_at: 1766000000000
   }],
-  store_settings: [{ id: 1, settings: { storeName: 'Valora Beauty' } }]
+  store_settings: [{ id: 1, settings: { storeName: 'Valora Beauty' } }],
+  account_cart: [],
+  account_favorites: []
 };
 
 globalThis.fetch = async (url, options = {}) => {
@@ -188,4 +190,24 @@ test('catálogo público vem do banco', async () => {
   assert.equal(data.source, 'database');
   assert.deepEqual(data.categories, ['Maquiagem', 'Perfumes']);
   assert.equal(data.products[0].image, '/assets/batom.webp');
+});
+
+
+test('/api/me expõe isAdmin/role só para admin', async () => {
+  const me = () => meHandler(new Request('https://valora.exemplo.com.br/api/me', {
+    headers: { Cookie: COOKIES }
+  }));
+  currentUser = ADMIN;
+  let data = await (await me()).json();
+  assert.equal(data.isAdmin, true);
+  assert.equal(data.role, 'admin');
+  assert.equal(data.user.isAdmin, true);
+  assert.equal(data.user.role, 'admin');
+
+  currentUser = { ...ADMIN, email: 'cliente@exemplo.com' };
+  data = await (await me()).json();
+  assert.equal(data.isAdmin, false);
+  assert.equal(data.role, 'customer');
+  assert.equal(data.user.isAdmin, false);
+  currentUser = ADMIN;
 });
