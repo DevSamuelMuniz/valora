@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.SUPABASE_URL = 'https://projeto.supabase.co';
+process.env.SUPABASE_ANON_KEY = 'sb_publishable_teste';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_teste';
+process.env.SITE_URL = 'https://valora.exemplo.com.br';
+delete process.env.ADMIN_EMAILS;
+
+const ADMIN = {
+  id: '11111111-2222-4333-8444-555555555555',
+  email: 'devsamuelmuniz@gmail.com',
+  email_confirmed_at: '2026-12-18T12:00:00Z',
+  user_metadata: { full_name: 'Samuel' }
+};
+let currentUser = ADMIN;
+
+const tables = {
+  profiles: [{ id: ADMIN.id, email: ADMIN.email, full_name: 'Samuel', created_at: '2026-12-18T12:00:00Z' }],
+  categories: [{ id: 'maquiagem', name: 'Maquiagem', sort_order: 1, active: true }],
+  products: [{
+    id: 'batom', name: 'Batom', brand: 'Ruby Rose', category_id: 'maquiagem',
+    size: '3,5 g', variant: 'Nude', price_cents: 2490, compare_at_cents: null,
+    stock: 5, image_url: '/assets/batom.webp', tag: null, description: '',
+    finish: 'Cremoso', active: true, featured: false, sort_order: 1
+  }],
+  checkouts: [{
+    id: '22222222-3333-4444-8555-666666666666', account_id: ADMIN.id,
+    cart_json: [{ id: 'batom', name: 'Batom', quantity: 1, total: 2490 }],
+    subtotal: 2490, shipping: 0, status: 'paid', created_at: 1766000000000
+  }],
+  reviews: [{
+    id: '33333333-4444-4555-8666-777777777777', product_id: 'batom',
+    rating: 5, comment: 'Amei o produto, recomendo demais!', status: 'pending',
+    created_at: 1766000000000
+  }],
+  store_settings: [{ id: 1, settings: { storeName: 'Valora Beauty' } }]
+};
+
+globalThis.fetch = async (url, options = {}) => {
+  const parsed = new URL(url);
+  const body = options.body ? JSON.parse(options.body) : null;
+  const respond = (status, data) => new Response(data === null ? null : JSON.stringify(data), {
+    status, headers: { 'Content-Type': 'application/json' }
+  });
+  if (parsed.pathname === '/auth/v1/token') return respond(400, { error_code: 'refresh_token_not_found' });
+  if (parsed.pathname === '/auth/v1/user') {
+    return currentUser ? respond(200, currentUser) : respond(401, { error_code: 'bad_jwt' });
+  }
+  const table = parsed.pathname.replace('/rest/v1/', '');
+  const rows = tables[table];
+  assert.ok(rows, `tabela inesperada ${table}`);
+  const filters = [...parsed.searchParams.entries()]
+    .filter(([key]) => !['select', 'order', 'limit', 'on_conflict'].includes(key))
+    .map(([key, value]) => [key, value.replace(/^eq\./, '')]);
+  const matches = (row) => filters.every(([key, value]) => String(row[key]) === value);
+  const method = options.method || 'GET';
+  if (method === 'GET') return respond(200, rows.filter(matches));
+  if (method === 'DELETE') {
+    tables[table] = rows.filter((row) => !matches(row));
+    return respond(204, null);
+  }
+  if (method === 'PATCH') {
+    return respond(200, rows.filter(matches).map((row) => Object.assign(row, body)));
+  }
+  const incoming = Array.isArray(body) ? body : [body];
+  for (const row of incoming) {
+    const existing = rows.find((r) => r.id === row.id);
+    if (existing) Object.assign(existing, row); else rows.push({ ...row });
+  }
+  return respond(201, incoming);
+};
+
+const meHandler = (await import('../api/me.js')).fetch;
+const sessionHandler = (await import('../api/session.js')).fetch;
+const { isAdmin, adminEmails } = await import('../api/_admin.js');
+
+const COOKIES = '__Host-valora-access=access-1; __Host-valora-refresh=refresh-1';
+let csrf;
+async function adminRequest(path, { method = 'GET', data } = {}) {
+  if (!csrf) csrf = (await (await sessionHandler(new Request('https://valora.exemplo.com.br/api/session'))).json()).csrf;
+  return meHandler(new Request(`https://valora.exemplo.com.br${path}`, {
+    method,
+    headers: {
+      Origin: 'https://valora.exemplo.com.br',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrf,
+      Cookie: `${COOKIES}; __Host-valora-csrf=${csrf}`
+    },
+    body: data === undefined ? undefined : JSON.stringify(data)
+  }));
+}
+
+test('allowlist padrão tem loja e Samuel; exige e-mail confirmado', () => {
+  assert.deepEqual(adminEmails(), ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com']);
+  assert.equal(isAdmin({ email: 'devsamuelmuniz@gmail.com', emailConfirmed: true }), true);
+  assert.equal(isAdmin({ email: 'devsamuelmuniz@gmail.com', emailConfirmed: false }), false);
+  assert.equal(isAdmin({ email: 'cliente@exemplo.com', emailConfirmed: true }), false);
+});
+
+test('sem login retorna 401 e cliente comum retorna 403', async () => {
+  currentUser = null;
+  let response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 401);
+  currentUser = { ...ADMIN, email: 'cliente@exemplo.com' };
+  response = await adminRequest('/api/me?section=admin&resource=overview');
+  assert.equal(response.status, 403);
+  currentUser = ADMIN;
+});
+
+test('overview traz métricas, produtos, pedidos, clientes e avaliações', async () => {
+  const response = await adminRequest('/api/me?section=admin&resource=overview');
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.source, 'database');
+  assert.equal(data.metrics.activeProducts, 1);
+  assert.equal(data.metrics.orders, 1);
+  assert.equal(data.metrics.revenueCents, 2490);
+  assert.equal(data.metrics.pendingReviews, 1);
+  assert.equal(data.products[0].price, 2490);
+  assert.equal(data.orders[0].customerEmail, ADMIN.email);
+});
+
+test('CRUD de produto e categoria', async () => {
+  let response = await adminRequest('/api/me?section=admin&resource=products', {
+    method: 'POST',
+    data: {
+      name: 'Gloss labial', brand: 'Vult', categoryId: 'maquiagem', price: 1990,
+      stock: 12, size: '4 ml', variant: 'Transparente', image: '/assets/blush.webp',
+      description: 'Brilho leve.', active: true
+    }
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).product.id, 'gloss-labial');
+
+  response = await adminRequest('/api/me?section=admin&resource=products&id=gloss-labial', {
+    method: 'PATCH',
+    data: { name: 'Gloss labial', categoryId: 'maquiagem', price: 1790, stock: 3, active: true }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(tables.products.find((p) => p.id === 'gloss-labial').price_cents, 1790);
+
+  response = await adminRequest('/api/me?section=admin&resource=products', {
+    method: 'POST', data: { name: 'Ruim', price: -1 }
+  });
+  assert.equal(response.status, 422);
+
+  response = await adminRequest('/api/me?section=admin&resource=categories', {
+    method: 'POST', data: { name: 'Perfumes' }
+  });
+  assert.equal(response.status, 201);
+  assert.ok(tables.categories.some((c) => c.id === 'perfumes'));
+
+  response = await adminRequest('/api/me?section=admin&resource=products&id=gloss-labial', {
+    method: 'DELETE', data: {}
+  });
+  assert.equal(response.status, 200);
+  assert.equal(tables.products.some((p) => p.id === 'gloss-labial'), false);
+});
+
+test('status de pedido, moderação de avaliação e configurações', async () => {
+  let response = await adminRequest(
+    '/api/me?section=admin&resource=orders&id=22222222-3333-4444-8555-666666666666',
+    { method: 'PATCH', data: { status: 'shipped' } }
+  );
+  assert.equal(response.status, 200);
+  assert.equal(tables.checkouts[0].status, 'shipped');
+
+  response = await adminRequest(
+    '/api/me?section=admin&resource=reviews&id=33333333-4444-4555-8666-777777777777',
+    { method: 'PATCH', data: { status: 'approved' } }
+  );
+  assert.equal(response.status, 200);
+  assert.equal(tables.reviews[0].status, 'approved');
+
+  response = await adminRequest('/api/me?section=admin&resource=settings', {
+    method: 'PUT',
+    data: { storeName: 'Valora Beauty', whatsapp: '+55 81 90000-0000', instagram: '@valorabeauty', announcement: '', freeShippingFromCents: 9900 }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(tables.store_settings[0].settings.freeShippingFromCents, 9900);
+});
+
+test('catálogo público vem do banco', async () => {
+  const response = await meHandler(new Request('https://valora.exemplo.com.br/api/me?section=catalog'));
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.source, 'database');
+  assert.deepEqual(data.categories, ['Maquiagem', 'Perfumes']);
+  assert.equal(data.products[0].image, '/assets/batom.webp');
+});

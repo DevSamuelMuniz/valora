@@ -1,5 +1,6 @@
-import { json, body, session, mutation, requireAccount, priceCart, checkoutView, errorJson, ApiError, UUID, store } from '../_utils.js';
+import { json, body, session, mutation, requireAccount, checkoutView, errorJson, ApiError, UUID, store } from '../_utils.js';
 import { withCookies } from '../_supabase.js';
+import { priceCartDynamic } from '../_catalog.js';
 
 export async function fetch(request) {
   try {
@@ -8,7 +9,7 @@ export async function fetch(request) {
     const data = await body(request);
     if (!UUID.test(data.requestKey || '')) throw new ApiError(422, 'Identificação da solicitação inválida.');
     let lines;
-    try { lines = priceCart(data.items); } catch (e) { throw new ApiError(422, e.message); }
+    try { lines = await priceCartDynamic(data.items); } catch (e) { throw new ApiError(422, e.message); }
     const existing = await store.checkoutByRequestKey(user.id, data.requestKey);
     if (existing) {
       if (JSON.stringify(existing.cart_json) !== JSON.stringify(lines)) {

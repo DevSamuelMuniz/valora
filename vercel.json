@@ -2,24 +2,87 @@
   "headers": [
     {
       "source": "/assets/(.*)",
-      "headers": [{ "key": "cache-control", "value": "public, max-age=31536000, immutable" }]
+      "headers": [
+        {
+          "key": "cache-control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ],
   "rewrites": [
-    { "source": "/api/account/:section(cart|export|favorites|orders|sync)", "destination": "/api/account?section=:section" },
-    { "source": "/produto/:path*", "destination": "/" },
-    { "source": "/checkout/:path*", "destination": "/" },
-    { "source": "/pedido/:path*", "destination": "/" },
-    { "source": "/privacidade", "destination": "/" },
-    { "source": "/sacola", "destination": "/" },
-    { "source": "/favoritos", "destination": "/" },
-    { "source": "/conta", "destination": "/" },
-    { "source": "/entrar", "destination": "/" },
-    { "source": "/cadastro", "destination": "/" },
-    { "source": "/confirmar-conta", "destination": "/" },
-    { "source": "/recuperar-senha", "destination": "/" },
-    { "source": "/redefinir-senha", "destination": "/" },
-    { "source": "/retomar-compra", "destination": "/" }
+    {
+      "source": "/api/admin/:resource",
+      "destination": "/api/me?section=admin&resource=:resource"
+    },
+    {
+      "source": "/api/admin",
+      "destination": "/api/me?section=admin&resource=overview"
+    },
+    {
+      "source": "/api/catalog",
+      "destination": "/api/me?section=catalog"
+    },
+    {
+      "source": "/api/account/:section(cart|export|favorites|orders|sync)",
+      "destination": "/api/account?section=:section"
+    },
+    {
+      "source": "/produto/:path*",
+      "destination": "/"
+    },
+    {
+      "source": "/checkout/:path*",
+      "destination": "/"
+    },
+    {
+      "source": "/pedido/:path*",
+      "destination": "/"
+    },
+    {
+      "source": "/privacidade",
+      "destination": "/"
+    },
+    {
+      "source": "/sacola",
+      "destination": "/"
+    },
+    {
+      "source": "/favoritos",
+      "destination": "/"
+    },
+    {
+      "source": "/conta",
+      "destination": "/"
+    },
+    {
+      "source": "/entrar",
+      "destination": "/"
+    },
+    {
+      "source": "/cadastro",
+      "destination": "/"
+    },
+    {
+      "source": "/confirmar-conta",
+      "destination": "/"
+    },
+    {
+      "source": "/recuperar-senha",
+      "destination": "/"
+    },
+    {
+      "source": "/redefinir-senha",
+      "destination": "/"
+    },
+    {
+      "source": "/retomar-compra",
+      "destination": "/"
+    },
+    {
+      "source": "/admin",
+      "destination": "/"
+    }
   ],
   "cleanUrls": true,
   "trailingSlash": false

@@ -100,3 +100,15 @@ Supabase; sem ela, o código usa o domínio de produção da Vercel.
   Dados antigos do banco em memória não são recuperáveis.
 - Se o CAPTCHA for ligado no Supabase, os formulários precisarão enviar
   `captcha_token`; hoje ele deve ficar desligado.
+
+## Painel admin (/admin)
+
+1. Rode também `supabase/migrations/20261218010000_valora_admin_catalog.sql`
+   no SQL Editor (categorias, produtos, configurações + seed do catálogo atual).
+2. Acesso: entrar em `/entrar` com e-mail confirmado da allowlist e abrir `/admin`.
+   Padrão: `atendimento.valorabeauty@gmail.com` e `devsamuelmuniz@gmail.com`;
+   para trocar, defina `ADMIN_EMAILS` (vírgula) na Vercel.
+3. O painel gerencia produtos (preço/estoque/foto/status), categorias, pedidos
+   (status), clientes (leitura), avaliações (moderação) e configurações da loja.
+4. A loja lê o catálogo do banco via `/api/catalog`; sem a migração, usa o
+   catálogo estático de `public/catalog.js` como fallback.
