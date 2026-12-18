@@ -1,8 +1,5 @@
 {
   "version": 2,
-  "functions": {
-    "api/**/*.js": { "runtime": "@vercel/node@4" }
-  },
   "routes": [
     { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/public/assets/$1" },
     { "src": "/(style\\.css|app\\.js|catalog\\.js|customer\\.js|network\\.js|auth\\.js)", "dest": "/public/$1" },
