@@ -1,10 +1,10 @@
-import { json, body, session, mutation, errorJson, ApiError, hash, store } from '../../_utils.js';
+import { json, body, session, mutation, errorJson, ApiError, hash, store, routeParam } from '../../_utils.js';
 import { findCatalogProduct } from '../../_catalog.js';
 import { dbRequest } from '../../_supabase.js';
 
 export async function fetch(request, { params = {} } = {}) {
   try {
-    const id = params.id;
+    const id = routeParam(request, params, 'id', 'products');
     if (!(await findCatalogProduct(id))) throw new ApiError(404, 'Produto não encontrado.');
     if (request.method === 'GET') {
       const rows = await dbRequest(
