@@ -2,10 +2,10 @@
   "version": 2,
   "routes": [
     { "src": "/api/account/(cart|export|favorites|orders|sync)", "dest": "/api/account/index?section=$1" },
-    { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/public/assets/$1" },
-    { "src": "/(style\\.css|app\\.js|catalog\\.js|customer\\.js|network\\.js|auth\\.js)", "dest": "/public/$1" },
-    { "src": "/(produto/[^/]+|checkout/[0-9a-f-]+|pedido/[0-9a-f-]+|privacidade|sacola|favoritos|conta|entrar|cadastro|confirmar-conta|recuperar-senha|redefinir-senha|retomar-compra)/?.*", "dest": "/public/index.html" },
-    { "src": "/(.*)", "dest": "/public/index.html" }
+    { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/assets/$1" },
+    { "src": "/(style\\.css|app\\.js|catalog\\.js|customer\\.js|network\\.js|auth\\.js)", "dest": "/$1" },
+    { "src": "/(produto/[^/]+|checkout/[0-9a-f-]+|pedido/[0-9a-f-]+|privacidade|sacola|favoritos|conta|entrar|cadastro|confirmar-conta|recuperar-senha|redefinir-senha|retomar-compra)/?.*", "dest": "/index.html" },
+    { "src": "/(.*)", "dest": "/index.html" }
   ],
   "cleanUrls": true,
   "trailingSlash": false
