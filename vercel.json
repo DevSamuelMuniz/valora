@@ -1,11 +1,13 @@
 {
-  "version": 2,
-  "routes": [
-    { "src": "/api/account/(cart|export|favorites|orders|sync)", "dest": "/api/account/index?section=$1" },
-    { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/assets/$1" },
-    { "src": "/(style\\.css|app\\.js|catalog\\.js|customer\\.js|network\\.js|auth\\.js)", "dest": "/$1" },
-    { "src": "/(produto/[^/]+|checkout/[0-9a-f-]+|pedido/[0-9a-f-]+|privacidade|sacola|favoritos|conta|entrar|cadastro|confirmar-conta|recuperar-senha|redefinir-senha|retomar-compra)/?.*", "dest": "/index.html" },
-    { "src": "/(.*)", "dest": "/index.html" }
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "cache-control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/account/:section(cart|export|favorites|orders|sync)", "destination": "/api/account?section=:section" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "cleanUrls": true,
   "trailingSlash": false
