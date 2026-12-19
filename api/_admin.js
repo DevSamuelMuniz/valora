@@ -17,7 +17,7 @@ import { normalizeShipping, DEFAULT_SHIPPING } from './_shipping.js';
 
 const DEFAULT_ADMINS = ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com', 'devsamuelmuniz@hotmail.com'];
 const ROLES = ['admin', 'customer'];
-const ORDER_STATUSES = ['draft', 'demo_completed', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled'];
+const ORDER_STATUSES = ['draft', 'pending', 'demo_completed', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled'];
 const REVIEW_STATUSES = ['pending', 'approved', 'rejected'];
 
 export function adminEmails() {
@@ -160,7 +160,16 @@ async function listAll(currentUser) {
     products: catalog.products,
     orders: (orders || []).map((row) => ({
       id: row.id,
-      customerEmail: emails[row.account_id] || '',
+      customerName: row.customer_name || '',
+      customerEmail: row.customer_email || emails[row.account_id] || '',
+      customerPhone: row.customer_phone || '',
+      address: row.address_street ? {
+        cep: row.address_cep || '', street: row.address_street || '',
+        number: row.address_number || '', complement: row.address_complement || '',
+        neighborhood: row.address_neighborhood || '', city: row.address_city || '',
+        state: row.address_state || ''
+      } : null,
+      paymentMethod: row.payment_method || '', paymentStatus: row.payment_status || '',
       items: Array.isArray(row.cart_json) ? row.cart_json : [],
       subtotal: row.subtotal, shipping: row.shipping || 0,
       shippingMethod: row.shipping_method || '', shippingLabel: row.shipping_label || '',
@@ -238,8 +247,11 @@ export async function adminFetch(request) {
     if (resource === 'orders' && request.method === 'PATCH') {
       if (!UUID.test(id)) throw new ApiError(422, 'Pedido inválido.');
       if (!ORDER_STATUSES.includes(data.status)) throw new ApiError(422, 'Status inválido.');
+      const patch = { status: data.status };
+      // Pedido registrado não expira da conta da cliente.
+      if (data.status !== 'draft') patch.expires_at = Date.now() + 10 * 365 * 86400000;
       const rows = await dbRequest(`checkouts?id=eq.${enc(id)}`, {
-        method: 'PATCH', body: { status: data.status }, prefer: 'return=representation'
+        method: 'PATCH', body: patch, prefer: 'return=representation'
       });
       if (!rows?.length) throw new ApiError(404, 'Pedido não encontrado.');
       return reply({ order: { id, status: data.status } });

@@ -7,7 +7,7 @@ export function asaasConfig(env=process.env){
 }
 export async function asaas(path,{method='GET',data,fetchFn=fetch,env}={}){
   const c=asaasConfig(env);
-  if(!c.key) throw new ApiError(503,'Pagamento ainda não configurado. Finalize pelo WhatsApp ou tente depois.');
+  if(!c.key) throw new ApiError(503,'O pagamento online ainda não está disponível. Finalize pelo WhatsApp ou tente novamente em instantes.','payment_not_configured');
   const r=await fetchFn(c.base+path,{method,headers:{'Content-Type':'application/json',access_token:c.key},
     body:data?JSON.stringify(data):undefined});
   const j=await r.json().catch(()=>({}));
@@ -33,6 +33,9 @@ export function whatsappUrl(number,order){
   if(!number) return null;
   const items=(order.items||[]).map(i=>`${i.quantity}x ${i.name}`).join(', ');
   const total=((order.total??order.subtotal+(order.shipping||0))/100).toFixed(2).replace('.',',');
-  const text=`Oi! Quero finalizar meu pedido na Valora: ${items}. Total R$ ${total}. Pedido ${order.id}`;
+  const c=order.customer||{},a=order.address||{};
+  const delivery=a.street?` Entrega: ${a.street}, ${a.number}${a.complement?' · '+a.complement:''} - ${a.neighborhood}, ${a.city}/${a.state}, CEP ${a.cep}.`:'';
+  const who=c.name?` Sou ${c.name}.`:'';
+  const text=`Oi! Quero finalizar meu pedido na Valora: ${items}. Total R$ ${total}. Pedido ${order.id}.${who}${delivery}`;
   return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
 }

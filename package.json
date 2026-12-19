@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "Loja de demonstração Valora Beauty — maquiagem e cuidados com a pele",
+  "description": "Valora Beauty — maquiagem e cuidados com a pele",
   "scripts": {
     "dev": "vercel dev",
     "build": "node --check public/app.js && node --check public/auth.js && node --check public/admin.js && node --check public/customer.js && node --check public/network.js && node --check public/catalog.js && for f in $(find api -name \"*.js\"); do node --check \"$f\" || exit 1; done && echo \"Valora: sintaxe OK (site estático + funções serverless)\"",

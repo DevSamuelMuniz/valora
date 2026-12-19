@@ -43,3 +43,20 @@ Fontes: https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-
 Env na Vercel: ASAAS_API_KEY, ASAAS_ENV=sandbox|production, ASAAS_WEBHOOK_TOKEN, VALORA_WHATSAPP=5585999572599.
 Webhook Asaas: POST https://valorabeauty.vercel.app/api/webhooks/asaas com token igual ASAAS_WEBHOOK_TOKEN, eventos PAYMENT_CONFIRMED/PAYMENT_RECEIVED.
 Rodar migration 20261219000000_valora_asaas.sql no Supabase. Sem chave, pagamento retorna 503 e WhatsApp segue se número configurado.
+
+## Loja real: dados do pedido (19/12/2026)
+
+- UI pública sem textos de prévia/demonstração: a Valora é loja real.
+- `POST /api/checkouts/:id/payment` exige e grava nome, e-mail, celular e
+  endereço completo (CEP, rua, número, complemento, bairro, cidade, estado)
+  em `public.checkouts` antes de cobrar — migration
+  `20261219010000_valora_order_customer.sql`, que deve rodar no Supabase
+  antes do deploy deste código.
+- WhatsApp grava o pedido como `pending` (aguardando confirmação) e só
+  então devolve o link wa.me; repetir devolve o mesmo link, sem duplicar.
+- Pix/cartão sem `ASAAS_API_KEY`: 503 `payment_not_configured` com mensagem
+  amigável; os dados ficam salvos e o checkout continua aberto para a
+  cliente finalizar pelo WhatsApp. Com cobrança criada, o pedido vira
+  `pending` e o webhook (`PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`) marca `paid`.
+- Admin (Pedidos) mostra nome, e-mail, celular, endereço completo, entrega
+  e método/status de pagamento de cada pedido.
