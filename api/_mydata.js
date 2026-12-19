@@ -1,7 +1,7 @@
 import { json, session, mutation, errorJson, ApiError, hash, store, CSRF_COOKIE } from './_utils.js';
 
 /** Apaga avaliações da sessão anônima atual e limpa o cookie CSRF. */
-export async function fetch(request) {
+export async function myDataFetch(request) {
   try {
     if (request.method !== 'DELETE') throw new ApiError(405, 'Método não permitido.');
     const sess = session(request);

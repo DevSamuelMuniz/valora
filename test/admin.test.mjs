@@ -103,7 +103,8 @@ globalThis.fetch = async (url, options = {}) => {
 };
 
 const meHandler = (await import('../api/me.js')).fetch;
-const sessionHandler = (await import('../api/session.js')).fetch;
+const _meForSession = (await import('../api/me.js')).fetch;
+const sessionHandler = (req) => _meForSession(new Request(req.url.replace('/api/session','/api/me?section=session'), req));
 const { isAdmin, adminEmails } = await import('../api/_admin.js');
 
 const COOKIES = '__Host-valora-access=access-1; __Host-valora-refresh=refresh-1';

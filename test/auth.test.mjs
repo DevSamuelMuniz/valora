@@ -67,7 +67,8 @@ globalThis.fetch = async (url, options = {}) => {
 const authHandler = (await import('../api/auth/[action].js')).fetch;
 const meHandler = (await import('../api/me.js')).fetch;
 const syncHandler = (await import('../api/account/_sync.js')).fetch;
-const sessionHandler = (await import('../api/session.js')).fetch;
+const _meForSession = (await import('../api/me.js')).fetch;
+const sessionHandler = (req) => _meForSession(new Request(req.url.replace('/api/session','/api/me?section=session'), req));
 
 function request(path, { method = 'POST', data, cookies = '' } = {}) {
   return new Request(`https://valora.exemplo.com.br${path}`, {

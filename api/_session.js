@@ -1,7 +1,7 @@
 import { json, errorJson, csrfCookieValue, CSRF_COOKIE, SESSION_SECONDS } from './_utils.js';
 
 /** Sessão anônima de compra: cookie CSRF double-submit, sem estado no servidor. */
-export async function fetch(request) {
+export async function sessionFetch(request) {
   try {
     const existing = csrfCookieValue(request);
     const csrf = existing || crypto.randomUUID();
