@@ -36,7 +36,13 @@ const tables = {
   checkouts: [{
     id: '22222222-3333-4444-8555-666666666666', account_id: ADMIN.id,
     cart_json: [{ id: 'batom', name: 'Batom', quantity: 1, total: 2490 }],
-    subtotal: 2490, shipping: 0, status: 'paid', created_at: 1766000000000
+    subtotal: 2490, shipping: 2500, status: 'pending', created_at: 1766000000000,
+    customer_name: 'Cliente Valora', customer_email: 'cliente@exemplo.com',
+    customer_phone: '81999999999', address_cep: '53030010',
+    address_street: 'Rua das Flores', address_number: '123',
+    address_complement: 'Apto 4', address_neighborhood: 'Centro',
+    address_city: 'Olinda', address_state: 'PE',
+    payment_method: 'whatsapp', payment_status: 'pending'
   }],
   reviews: [{
     id: '33333333-4444-4555-8666-777777777777', product_id: 'batom',
@@ -140,10 +146,17 @@ test('overview traz métricas, produtos, pedidos, clientes e avaliações', asyn
   assert.equal(data.source, 'database');
   assert.equal(data.metrics.activeProducts, 1);
   assert.equal(data.metrics.orders, 1);
-  assert.equal(data.metrics.revenueCents, 2490);
+  assert.equal(data.metrics.revenueCents, 4990);
   assert.equal(data.metrics.pendingReviews, 1);
   assert.equal(data.products[0].price, 2490);
-  assert.equal(data.orders[0].customerEmail, ADMIN.email);
+  assert.equal(data.orders[0].customerName, 'Cliente Valora');
+  assert.equal(data.orders[0].customerEmail, 'cliente@exemplo.com');
+  assert.equal(data.orders[0].customerPhone, '81999999999');
+  assert.deepEqual(data.orders[0].address, {
+    cep: '53030010', street: 'Rua das Flores', number: '123', complement: 'Apto 4',
+    neighborhood: 'Centro', city: 'Olinda', state: 'PE'
+  });
+  assert.equal(data.orders[0].paymentMethod, 'whatsapp');
 });
 
 test('CRUD de produto e categoria', async () => {

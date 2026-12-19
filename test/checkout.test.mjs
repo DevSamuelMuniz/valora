@@ -6,6 +6,8 @@ process.env.SUPABASE_ANON_KEY = 'sb_publishable_teste';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_teste';
 process.env.SITE_URL = 'https://valora.exemplo.com.br';
 delete process.env.MELHOR_ENVIO_TOKEN;
+delete process.env.ASAAS_API_KEY;
+process.env.VALORA_WHATSAPP = '5581999999999';
 
 const USER = {
   id: '11111111-2222-4333-8444-555555555555',
@@ -31,7 +33,22 @@ const tables = {
     status: 'draft',
     created_at: now,
     expires_at: now + 30 * 86400000
+  }, {
+    id: '3746151f-8447-48a0-a43f-8b523634061e',
+    account_id: USER.id,
+    owner_hash: USER.id,
+    request_key: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
+    cart_json: [{ id: 'batom', name: 'Batom', quantity: 1, unitPrice: 2490, total: 2490 }],
+    subtotal: 2490, shipping: 2500, shipping_id: 'motoboy',
+    status: 'draft', created_at: now, expires_at: now + 30 * 86400000
   }]
+};
+const DETAILS = {
+  customer: { name: 'Ana Souza', email: 'Ana@Exemplo.com', phone: '(81) 99999-9999' },
+  address: {
+    cep: '53030-010', street: 'Rua das Flores', number: '123', complement: 'Apto 4',
+    neighborhood: 'Centro', city: 'Olinda', state: 'pe'
+  }
 };
 
 function jsonResponse(status, body) {
@@ -70,6 +87,7 @@ globalThis.fetch = async (url, options = {}) => {
 
 const checkoutHandler = (await import('../api/checkouts/[id].js')).fetch;
 const shippingHandler = (await import('../api/checkouts/[id]/shipping.js')).fetch;
+const paymentHandler = (await import('../api/checkouts/[id]/payment.js')).fetch;
 
 function request(path, { method = 'GET', data } = {}) {
   return new Request(`https://valora.exemplo.com.br${path}`, {
@@ -116,4 +134,67 @@ test('checkout de outra conta continua 404', async () => {
   } finally {
     tables.checkouts[0].account_id = USER.id;
   }
+});
+
+test('Pix sem chave do Asaas: 503 amigável, dados gravados e checkout continua aberto', async () => {
+  const response = await paymentHandler(request(`/api/checkouts/${CHECKOUT_ID}/payment`, {
+    method: 'POST', data: { method: 'pix', ...DETAILS }
+  }));
+  const data = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(data.code, 'payment_not_configured');
+  assert.match(data.error, /WhatsApp/);
+  const row = tables.checkouts[0];
+  assert.equal(row.status, 'draft');
+  assert.equal(row.customer_name, 'Ana Souza');
+  assert.equal(row.customer_email, 'ana@exemplo.com');
+  assert.equal(row.customer_phone, '81999999999');
+  assert.equal(row.address_cep, '53030010');
+  assert.equal(row.address_street, 'Rua das Flores');
+  assert.equal(row.address_number, '123');
+  assert.equal(row.address_neighborhood, 'Centro');
+  assert.equal(row.address_city, 'Olinda');
+  assert.equal(row.address_state, 'PE');
+});
+
+test('WhatsApp finaliza gravando o pedido como pending', async () => {
+  const response = await paymentHandler(request(`/api/checkouts/${CHECKOUT_ID}/payment`, {
+    method: 'POST', data: { method: 'whatsapp', ...DETAILS }
+  }));
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.ok(data.url.startsWith('https://wa.me/5581999999999?text='));
+  assert.match(decodeURIComponent(data.url), /Rua das Flores, 123/);
+  assert.equal(data.order.status, 'pending');
+  assert.equal(data.order.customer.name, 'Ana Souza');
+  assert.equal(data.order.address.city, 'Olinda');
+  const row = tables.checkouts[0];
+  assert.equal(row.status, 'pending');
+  assert.equal(row.payment_method, 'whatsapp');
+  assert.ok(row.finalized_at > 0);
+  assert.ok(row.expires_at > Date.now() + 365 * 86400000);
+});
+
+test('pedido finalizado: WhatsApp idempotente e Pix não duplica cobrança', async () => {
+  const again = await paymentHandler(request(`/api/checkouts/${CHECKOUT_ID}/payment`, {
+    method: 'POST', data: { method: 'whatsapp', ...DETAILS }
+  }));
+  assert.equal(again.status, 200);
+  const pix = await paymentHandler(request(`/api/checkouts/${CHECKOUT_ID}/payment`, {
+    method: 'POST', data: { method: 'pix', ...DETAILS }
+  }));
+  assert.equal(pix.status, 409);
+});
+
+test('endereço incompleto não finaliza nem grava pedido', async () => {
+  const id = tables.checkouts[1].id;
+  const response = await paymentHandler(request(`/api/checkouts/${id}/payment`, {
+    method: 'POST',
+    data: { method: 'whatsapp', customer: DETAILS.customer, address: { ...DETAILS.address, neighborhood: '' } }
+  }));
+  const data = await response.json();
+  assert.equal(response.status, 422);
+  assert.match(data.error, /endereço completo/);
+  assert.equal(tables.checkouts[1].status, 'draft');
+  assert.equal(tables.checkouts[1].customer_name, undefined);
 });

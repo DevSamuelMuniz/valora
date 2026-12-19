@@ -18,7 +18,7 @@ export async function fetch(request) {
       return json(checkoutView(existing), 200, withCookies({}, user.cookies));
     }
     if ((await store.countCheckouts(user.id)) >= 20) {
-      throw new ApiError(429, 'Limite de simulações desta conta atingido.');
+      throw new ApiError(429, 'Limite de pedidos em aberto desta conta atingido. Fale com a loja no WhatsApp.');
     }
     const created = Date.now();
     const row = await store.insertCheckout({

@@ -7,7 +7,7 @@ export async function fetch(request, { params = {} } = {}) {
     mutation(request, session(request));
     const user = await requireAccount(request);
     const row = await owned(routeParam(request, params, 'id', 'checkouts'), user.id);
-    if (row.status !== 'draft') throw new ApiError(409, 'Esta demonstração já foi concluída.');
+    if (row.status !== 'draft') throw new ApiError(409, 'Este pedido já foi registrado e a entrega não pode mais ser alterada.');
     const data = await body(request);
     const cep = onlyDigits(data.cep);
     const city = typeof data.city === 'string' ? data.city.slice(0, 80) : '';

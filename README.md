@@ -1,6 +1,6 @@
 # Valora Beauty
 
-Loja de demonstração com identidade vinho e champanhe, catálogo de maquiagem e cuidados com a pele.
+Loja Valora Beauty, com identidade vinho e champanhe, catálogo de maquiagem e cuidados com a pele.
 
 ## Autenticação e banco (Supabase)
 
@@ -24,7 +24,7 @@ npm install -g vercel
 vercel dev
 ```
 
-A prévia local abre em `http://localhost:3000`.
+A loja local abre em `http://localhost:3000`.
 
 ## Deploy na Vercel
 
@@ -42,18 +42,18 @@ vercel --prod
 ## Páginas
 
 - `/`: catálogo e filtros.
-- `/produto/:id`: galeria, especificações, quantidade, simulação de frete, recomendações e avaliações.
+- `/produto/:id`: galeria, especificações, quantidade, cálculo de frete, recomendações e avaliações.
 - `/sacola`: itens e quantidade.
 - `/checkout/:uuid`: dados, entrega e revisão, com ID do servidor e acesso vinculado à sessão.
-- `/pedido/:uuid`: resumo de demonstração.
-- `/privacidade`: tratamento de dados da prévia e exclusão da própria sessão.
+- `/pedido/:uuid`: resumo e andamento do pedido.
+- `/privacidade`: tratamento de dados e exclusão da própria conta/sessão.
 - `/conta`: meus pedidos, sacola, favoritos, dados e privacidade.
 - `/favoritos`: produtos salvos.
 - `/entrar`, `/cadastro`: login e cadastro com e-mail e senha (Supabase Auth).
 - `/confirmar-conta`: confirmação do e-mail pelo link enviado.
 - `/recuperar-senha`, `/redefinir-senha`: recuperação de senha.
 
-Todos os produtos, marcas, preços e fotos são ilustrativos. Frete não consulta transportadora. Pagamento não está conectado: nenhuma cobrança é criada.
+Checkout grava nome, e-mail, celular e endereço completo no pedido. Pagamento por Pix/cartão via Asaas (sem a chave no servidor, retorna erro amigável e o pedido fica salvo para finalizar pelo WhatsApp) ou finalização pelo WhatsApp, que também registra o pedido. Antes de publicar, rode as migrations de `supabase/migrations/` — em especial `20261219010000_valora_order_customer.sql`.
 
 ## Estrutura
 

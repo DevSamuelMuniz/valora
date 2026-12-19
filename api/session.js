@@ -9,7 +9,7 @@ export async function fetch(request) {
     if (!existing) {
       headers.append('Set-Cookie', `${CSRF_COOKIE}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}`);
     }
-    return json({ csrf, expiresAt: Date.now() + SESSION_SECONDS * 1000, demo: true }, 200, headers);
+    return json({ csrf, expiresAt: Date.now() + SESSION_SECONDS * 1000 }, 200, headers);
   } catch (error) {
     return errorJson(error);
   }

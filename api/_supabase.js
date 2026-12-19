@@ -307,6 +307,12 @@ export const store = {
     return rows?.[0] || null;
   },
 
+  async markCheckoutPaid(id, patch) {
+    const rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=in.(draft,pending)`,
+      { method: 'PATCH', body: { ...patch, status: 'paid' }, prefer: 'return=representation' });
+    return rows?.[0] || null;
+  },
+
   async deleteAccountData(accountId) {
     // Cascata do Postgres apaga sacola/favoritos/importações/pedidos do perfil.
     await dbRequest(`profiles?id=eq.${enc(accountId)}`, { method: 'DELETE' });

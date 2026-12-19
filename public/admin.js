@@ -5,7 +5,7 @@
  */
 
 const ORDER_LABELS = {
-  draft: 'Checkout em aberto', demo_completed: 'Demonstração concluída',
+  draft: 'Checkout em aberto', pending: 'Aguardando confirmação', demo_completed: 'Pedido registrado',
   paid: 'Pagamento confirmado', preparing: 'Em preparação',
   shipped: 'Enviado', delivered: 'Entregue', cancelled: 'Cancelado'
 };
@@ -119,12 +119,13 @@ export async function adminPage({ main, esc, api, money, toast }) {
     <section data-panel="pedidos" hidden>
       <h2>Pedidos</h2>
       ${data.orders.length ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr>
-        <th>Data</th><th>Cliente</th><th>Itens</th><th>Entrega</th><th>Total</th><th>Status</th></tr></thead><tbody>
+        <th>Data</th><th>Cliente</th><th>Itens</th><th>Entrega</th><th>Pagamento</th><th>Total</th><th>Status</th></tr></thead><tbody>
         ${data.orders.map((o) => `<tr>
           <td>${new Date(o.createdAt).toLocaleDateString('pt-BR')}</td>
-          <td>${esc(o.customerEmail || '—')}</td>
+          <td>${o.customerName ? `<strong>${esc(o.customerName)}</strong><br>` : ''}<span class="muted">${esc(o.customerEmail || '—')}${o.customerPhone ? `<br>${esc(o.customerPhone)}` : ''}</span></td>
           <td>${o.items.map((i) => `${i.quantity}× ${esc(i.name)}`).join('<br>')}</td>
-          <td>${o.shippingLabel ? `${esc(o.shippingLabel)}<br><span class="muted">${esc(o.shippingCity)}${o.shippingState ? '/' + esc(o.shippingState) : ''} · CEP ${esc(o.shippingCep)}<br>${esc(o.shippingEta)} · frete ${money(o.shipping)}</span>` : '<span class="muted">A calcular</span>'}</td>
+          <td>${o.address?.street ? `${esc(o.address.street)}, ${esc(o.address.number)}${o.address.complement ? ' · ' + esc(o.address.complement) : ''}<br><span class="muted">${esc(o.address.neighborhood)} · ${esc(o.address.city)}/${esc(o.address.state)} · CEP ${esc(o.address.cep)}</span><br>` : ''}${o.shippingLabel ? `${esc(o.shippingLabel)}<br><span class="muted">${esc(o.shippingEta)} · frete ${money(o.shipping)}</span>` : '<span class="muted">Frete a calcular</span>'}</td>
+          <td>${o.paymentMethod ? `${esc({ pix: 'Pix', card: 'Cartão', whatsapp: 'WhatsApp' }[o.paymentMethod] || o.paymentMethod)}${o.paymentStatus ? `<br><span class="muted">${esc(o.paymentStatus)}</span>` : ''}` : '<span class="muted">—</span>'}</td>
           <td>${money(o.total)}</td>
           <td><select data-order-status="${esc(o.id)}" aria-label="Status do pedido">
             ${Object.entries(ORDER_LABELS).map(([value, label]) =>
