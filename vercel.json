@@ -12,6 +12,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/session",
+      "destination": "/api/me?section=session"
+    },
+    {
+      "source": "/api/my-data",
+      "destination": "/api/me?section=my-data"
+    },
+    {
       "source": "/api/admin/:resource",
       "destination": "/api/me?section=admin&resource=:resource"
     },

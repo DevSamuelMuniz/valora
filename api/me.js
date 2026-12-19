@@ -2,6 +2,8 @@ import { json, errorJson, accountState, store, legacyAccountId } from './_utils.
 import { currentIdentity, withCookies, supabaseConfig } from './_supabase.js';
 import { adminFetch, resolveRole } from './_admin.js';
 import { catalogOrFallback } from './_catalog.js';
+import { sessionFetch } from './_session.js';
+import { myDataFetch } from './_mydata.js';
 
 /**
  * /api/me — identidade da conta.
@@ -12,6 +14,8 @@ import { catalogOrFallback } from './_catalog.js';
 export async function fetch(request) {
   const section = new URL(request.url).searchParams.get('section');
   if (section === 'admin') return adminFetch(request);
+  if (section === 'session') return sessionFetch(request);
+  if (section === 'my-data') return myDataFetch(request);
   if (section === 'catalog') {
     try {
       const catalog = await catalogOrFallback();
