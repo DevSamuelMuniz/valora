@@ -40,6 +40,6 @@ A sacola permanece no navegador; o token de sessão é essencial. A rotina de ex
 Fontes: https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/guia_lgpd_final.pdf , https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/ .
 
 ## Asaas + WhatsApp (19/12/2026)
-Env na Vercel: ASAAS_API_KEY, ASAAS_ENV=sandbox|production, ASAAS_WEBHOOK_TOKEN, VALORA_WHATSAPP=558599572599.
+Env na Vercel: ASAAS_API_KEY, ASAAS_ENV=sandbox|production, ASAAS_WEBHOOK_TOKEN, VALORA_WHATSAPP=5585999572599.
 Webhook Asaas: POST https://valorabeauty.vercel.app/api/webhooks/asaas com token igual ASAAS_WEBHOOK_TOKEN, eventos PAYMENT_CONFIRMED/PAYMENT_RECEIVED.
 Rodar migration 20261219000000_valora_asaas.sql no Supabase. Sem chave, pagamento retorna 503 e WhatsApp segue se número configurado.

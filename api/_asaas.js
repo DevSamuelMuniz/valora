@@ -3,7 +3,7 @@ export function asaasConfig(env=process.env){
   const key=env.ASAAS_API_KEY||'';
   const sandbox=String(env.ASAAS_ENV||'sandbox').toLowerCase()!=='production';
   return {key,sandbox,base:sandbox?'https://api-sandbox.asaas.com/v3':'https://api.asaas.com/v3',
-    webhookToken:env.ASAAS_WEBHOOK_TOKEN||'',whatsapp:(env.VALORA_WHATSAPP||'558599572599').replace(/\D/g,'')};
+    webhookToken:env.ASAAS_WEBHOOK_TOKEN||'',whatsapp:(env.VALORA_WHATSAPP||'5585999572599').replace(/\D/g,'')};
 }
 export async function asaas(path,{method='GET',data,fetchFn=fetch,env}={}){
   const c=asaasConfig(env);
