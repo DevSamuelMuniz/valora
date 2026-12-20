@@ -55,6 +55,8 @@ vercel --prod
 
 Checkout grava nome, e-mail, celular e endereço completo no pedido. Pagamento por Pix/cartão via Asaas (sem a chave no servidor, retorna erro amigável e o pedido fica salvo para finalizar pelo WhatsApp) ou finalização pelo WhatsApp, que também registra o pedido. Antes de publicar, rode as migrations de `supabase/migrations/` — em especial `20261219010000_valora_order_customer.sql`.
 
+Pós-venda em `/pedido/<id>` e `/conta`: progress bar com etapas reais (aceito → em preparo → pronto para entrega/entregador chamado → em rota/entregador pegou → entregue), avançadas uma a uma pela loja no Admin, sem integração automática com Uber/motoboy. Rode `20261220000000_valora_order_progress.sql` para gravar horários e histórico de cada etapa.
+
 ## Estrutura
 
 ```

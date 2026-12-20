@@ -50,6 +50,7 @@ const tables = {
     created_at: 1766000000000
   }],
   store_settings: [{ id: 1, settings: { storeName: 'Valora Beauty' } }],
+  order_status_events: [],
   account_cart: [],
   account_favorites: []
 };
@@ -198,12 +199,25 @@ test('CRUD de produto e categoria', async () => {
 });
 
 test('status de pedido, moderação de avaliação e configurações', async () => {
+  // Pós-venda: não pula etapas (pending -> em rota é recusado).
   let response = await adminRequest(
     '/api/me?section=admin&resource=orders&id=22222222-3333-4444-8555-666666666666',
-    { method: 'PATCH', data: { status: 'shipped' } }
+    { method: 'PATCH', data: { status: 'out_for_delivery' } }
   );
-  assert.equal(response.status, 200);
-  assert.equal(tables.checkouts[0].status, 'shipped');
+  assert.equal(response.status, 409);
+  assert.equal(tables.checkouts[0].status, 'pending');
+
+  for (const status of ['accepted', 'preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+    response = await adminRequest(
+      '/api/me?section=admin&resource=orders&id=22222222-3333-4444-8555-666666666666',
+      { method: 'PATCH', data: { status } }
+    );
+    assert.equal(response.status, 200, status);
+    assert.equal(tables.checkouts[0].status, status);
+  }
+  assert.ok(tables.checkouts[0].accepted_at);
+  assert.ok(tables.checkouts[0].ready_at);
+  assert.ok(tables.checkouts[0].delivered_at);
 
   response = await adminRequest(
     '/api/me?section=admin&resource=reviews&id=33333333-4444-4555-8666-777777777777',

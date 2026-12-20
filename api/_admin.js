@@ -14,10 +14,11 @@ import { json, body, session, mutation, errorJson, ApiError, UUID } from './_uti
 import { currentIdentity, withCookies, dbRequest } from './_supabase.js';
 import { catalogOrFallback, productView } from './_catalog.js';
 import { normalizeShipping, DEFAULT_SHIPPING } from './_shipping.js';
+import { allowedNextStatuses, normalizeOrderStatus, orderProgress, orderStatusPatch, validateOrderTransition } from './_order-status.js';
 
 const DEFAULT_ADMINS = ['atendimento.valorabeauty@gmail.com', 'devsamuelmuniz@gmail.com', 'devsamuelmuniz@hotmail.com'];
 const ROLES = ['admin', 'customer'];
-const ORDER_STATUSES = ['draft', 'pending', 'demo_completed', 'paid', 'preparing', 'shipped', 'delivered', 'cancelled'];
+const ORDER_STATUSES = ['draft', 'pending', 'accepted', 'preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'cancelled', 'paid', 'demo_completed', 'shipped'];
 const REVIEW_STATUSES = ['pending', 'approved', 'rejected'];
 
 export function adminEmails() {
@@ -176,7 +177,9 @@ async function listAll(currentUser) {
       shippingCity: row.shipping_city || '', shippingState: row.shipping_state || '',
       shippingCep: row.shipping_cep || '', shippingEta: row.shipping_eta || '',
       total: row.subtotal + (row.shipping || 0),
-      status: row.status, createdAt: Number(row.created_at)
+      status: normalizeOrderStatus(row.status), rawStatus: row.status,
+      progress: orderProgress(row), nextStatuses: allowedNextStatuses(row.status),
+      createdAt: Number(row.created_at)
     })),
     customers: (profiles || []).map((profile) => ({
       ...profile,
@@ -247,14 +250,42 @@ export async function adminFetch(request) {
     if (resource === 'orders' && request.method === 'PATCH') {
       if (!UUID.test(id)) throw new ApiError(422, 'Pedido inválido.');
       if (!ORDER_STATUSES.includes(data.status)) throw new ApiError(422, 'Status inválido.');
-      const patch = { status: data.status };
+      const currentRows = await dbRequest(`checkouts?id=eq.${enc(id)}&select=*&limit=1`);
+      const current = currentRows?.[0];
+      if (!current) throw new ApiError(404, 'Pedido não encontrado.');
+      // Máquina de estados: uma etapa por vez, sem inventar entrega.
+      let transition;
+      try { transition = validateOrderTransition(current, data.status); }
+      catch (error) { throw new ApiError(error.status || 409, error.message); }
+      if (transition.noop) {
+        return reply({ order: { id, status: transition.to, progress: orderProgress(current), nextStatuses: allowedNextStatuses(current.status) } });
+      }
+      const patch = orderStatusPatch(transition.to);
       // Pedido registrado não expira da conta da cliente.
-      if (data.status !== 'draft') patch.expires_at = Date.now() + 10 * 365 * 86400000;
-      const rows = await dbRequest(`checkouts?id=eq.${enc(id)}`, {
-        method: 'PATCH', body: patch, prefer: 'return=representation'
-      });
-      if (!rows?.length) throw new ApiError(404, 'Pedido não encontrado.');
-      return reply({ order: { id, status: data.status } });
+      if (transition.to !== 'draft') patch.expires_at = Date.now() + 10 * 365 * 86400000;
+      let rows;
+      try {
+        // Concorrência: só avança se o status ainda for o que foi lido.
+        rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=eq.${enc(current.status)}`, {
+          method: 'PATCH', body: patch, prefer: 'return=representation'
+        });
+      } catch (error) {
+        // Migração do pós-venda ainda não rodada: grava só o status.
+        if (!JSON.stringify(error?.detail || '').match(/accepted_at|preparing_at|ready_at|picked_up_at|delivered_at|cancelled_at|status_updated_at/)) throw error;
+        rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=eq.${enc(current.status)}`, {
+          method: 'PATCH', body: { status: transition.to, expires_at: patch.expires_at }, prefer: 'return=representation'
+        });
+      }
+      if (!rows?.length) throw new ApiError(409, 'Este pedido mudou agora há pouco. Atualize a página e confira a etapa atual.');
+      let auditRecorded = true;
+      try {
+        await dbRequest('order_status_events', {
+          method: 'POST',
+          body: { checkout_id: id, from_status: transition.from, to_status: transition.to, actor_id: user.id, source: 'admin' },
+          prefer: 'return=minimal'
+        });
+      } catch { auditRecorded = false; }
+      return reply({ order: { id, status: transition.to, progress: orderProgress(rows[0]), nextStatuses: allowedNextStatuses(rows[0].status), auditRecorded } });
     }
 
     if (resource === 'reviews' && request.method === 'PATCH') {

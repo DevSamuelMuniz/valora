@@ -308,9 +308,19 @@ export const store = {
   },
 
   async markCheckoutPaid(id, patch) {
-    const rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=in.(draft,pending)`,
-      { method: 'PATCH', body: { ...patch, status: 'paid' }, prefer: 'return=representation' });
-    return rows?.[0] || null;
+    // Pagamento confirmado = pedido aceito (primeira etapa do pós-venda).
+    const now = Date.now();
+    try {
+      const rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=in.(draft,pending)`,
+        { method: 'PATCH', body: { ...patch, status: 'accepted', accepted_at: now, status_updated_at: now }, prefer: 'return=representation' });
+      return rows?.[0] || null;
+    } catch (error) {
+      // Migração do pós-venda ainda não rodada: mantém o status legado.
+      if (!JSON.stringify(error?.detail || '').match(/accepted_at|status_updated_at/)) throw error;
+      const rows = await dbRequest(`checkouts?id=eq.${enc(id)}&status=in.(draft,pending)`,
+        { method: 'PATCH', body: { ...patch, status: 'paid' }, prefer: 'return=representation' });
+      return rows?.[0] || null;
+    }
   },
 
   async deleteAccountData(accountId) {

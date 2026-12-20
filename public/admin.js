@@ -5,9 +5,19 @@
  */
 
 const ORDER_LABELS = {
-  draft: 'Checkout em aberto', pending: 'Aguardando confirmação', demo_completed: 'Pedido registrado',
-  paid: 'Pagamento confirmado', preparing: 'Em preparação',
-  shipped: 'Enviado', delivered: 'Entregue', cancelled: 'Cancelado'
+  draft: 'Checkout em aberto', pending: 'Aguardando confirmação',
+  accepted: 'Pedido aceito', preparing: 'Em preparo',
+  ready_for_delivery: 'Pronto para entrega — entregador chamado',
+  out_for_delivery: 'Em rota — entregador pegou',
+  delivered: 'Entregue', cancelled: 'Cancelado'
+};
+// Só a próxima etapa real aparece: nada de pular direto para entregue.
+const ORDER_NEXT = {
+  draft: ['cancelled'], pending: ['accepted', 'cancelled'],
+  accepted: ['preparing', 'cancelled'],
+  preparing: ['ready_for_delivery', 'cancelled'],
+  ready_for_delivery: ['out_for_delivery', 'preparing', 'cancelled'],
+  out_for_delivery: ['delivered'], delivered: [], cancelled: []
 };
 const REVIEW_LABELS = { pending: 'Pendente', approved: 'Aprovada', rejected: 'Rejeitada' };
 
@@ -127,10 +137,13 @@ export async function adminPage({ main, esc, api, money, toast }) {
           <td>${o.address?.street ? `${esc(o.address.street)}, ${esc(o.address.number)}${o.address.complement ? ' · ' + esc(o.address.complement) : ''}<br><span class="muted">${esc(o.address.neighborhood)} · ${esc(o.address.city)}/${esc(o.address.state)} · CEP ${esc(o.address.cep)}</span><br>` : ''}${o.shippingLabel ? `${esc(o.shippingLabel)}<br><span class="muted">${esc(o.shippingEta)} · frete ${money(o.shipping)}</span>` : '<span class="muted">Frete a calcular</span>'}</td>
           <td>${o.paymentMethod ? `${esc({ pix: 'Pix', card: 'Cartão', whatsapp: 'WhatsApp' }[o.paymentMethod] || o.paymentMethod)}${o.paymentStatus ? `<br><span class="muted">${esc(o.paymentStatus)}</span>` : ''}` : '<span class="muted">—</span>'}</td>
           <td>${money(o.total)}</td>
-          <td><select data-order-status="${esc(o.id)}" aria-label="Status do pedido">
-            ${Object.entries(ORDER_LABELS).map(([value, label]) =>
-              `<option value="${value}" ${o.status === value ? 'selected' : ''}>${label}</option>`).join('')}
-          </select></td></tr>`).join('')}
+          <td><strong>${esc(o.progress?.label || ORDER_LABELS[o.status] || o.status)}</strong>
+          ${(o.nextStatuses || ORDER_NEXT[o.status] || []).length ? `<select data-order-status="${esc(o.id)}" aria-label="Avançar etapa do pedido">
+            <option value="">Avançar etapa…</option>
+            ${(o.nextStatuses || ORDER_NEXT[o.status]).map((value) =>
+              `<option value="${value}">${ORDER_LABELS[value] || value}</option>`).join('')}
+          </select>` : '<br><span class="muted">Etapa final</span>'}
+          <br><span class="muted">Marque “pronto” só após chamar o entregador e “em rota” só após ele pegar.</span></td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">Nenhum pedido ainda.</p>'}
     </section>
 
@@ -285,11 +298,14 @@ export async function adminPage({ main, esc, api, money, toast }) {
 
   main.querySelectorAll('[data-order-status]').forEach((select) => {
     select.onchange = async () => {
+      if (!select.value) return;
+      select.disabled = true;
       try {
         await api(`/api/admin/orders?id=${encodeURIComponent(select.dataset.orderStatus)}`,
           { method: 'PATCH', data: { status: select.value } });
-        done('Status do pedido atualizado.');
-      } catch (error) { fail(error); }
+        done('Etapa do pedido atualizada. A cliente já vê no acompanhamento.');
+        adminPage({ main, esc, api, money, toast });
+      } catch (error) { fail(error); select.disabled = false; select.value = ''; }
     };
   });
   main.querySelectorAll('[data-review-status]').forEach((select) => {
