@@ -105,3 +105,20 @@ body.admin-mode main{min-height:100vh}
 .admin-role-badge.is-admin{color:#fff;background:#5b2333;border-color:#5b2333}
 .admin-list [data-customer-role]{margin-left:auto}
 .admin-list [data-customer-role]:disabled{opacity:.45;cursor:not-allowed}
+
+/* Pós-venda: progress bar das etapas reais do pedido */
+.post-sale{text-align:left;margin:28px auto;max-width:760px}
+.post-sale-message{font-weight:600;color:var(--wine)}
+.progress-track{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin:18px 0 22px}
+.progress-track span{display:block;height:100%;border-radius:999px;background:var(--wine);transition:width .4s ease}
+.progress-steps{list-style:none;display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:0;padding:0}
+.progress-steps li{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;color:var(--muted,#8a7a72);font-size:12px}
+.progress-steps li strong{font-weight:500;line-height:1.3}
+.progress-steps li small{font-size:11px}
+.progress-dot{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;background:#fff;color:#fff;font-size:13px}
+.progress-steps li.is-done{color:var(--wine)}
+.progress-steps li.is-done .progress-dot{background:var(--wine);border-color:var(--wine)}
+.progress-steps li.is-current{color:var(--wine)}
+.progress-steps li.is-current strong{font-weight:700}
+.progress-steps li.is-current .progress-dot{border-color:var(--wine);box-shadow:0 0 0 4px color-mix(in srgb,var(--wine) 18%,transparent)}
+@media(max-width:760px){.progress-steps{grid-template-columns:repeat(5,1fr);gap:4px}.progress-steps li{font-size:10px}.progress-dot{width:22px;height:22px}}

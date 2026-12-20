@@ -8,6 +8,7 @@
 
 import { products, findProduct, priceCart, shippingOptions } from '../public/catalog.js';
 import { currentIdentity, parseCookies, store, AuthConfigError } from './_supabase.js';
+import { orderProgress } from './_order-status.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SESSION_SECONDS = 86400;
@@ -258,6 +259,7 @@ export function checkoutView(row) {
     shipping: row.shipping || 0,
     total: row.subtotal + (row.shipping || 0),
     status: row.status,
+    progress: orderProgress(row),
     finalizedAt: row.finalized_at ? Number(row.finalized_at) : null,
     expiresAt: Number(row.expires_at)
   };
