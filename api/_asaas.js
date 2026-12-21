@@ -8,10 +8,10 @@ export function asaasConfig(env=process.env){
 export async function asaas(path,{method='GET',data,fetchFn=fetch,env}={}){
   const c=asaasConfig(env);
   if(!c.key) throw new ApiError(503,'O pagamento online ainda não está disponível. Finalize pelo WhatsApp ou tente novamente em instantes.','payment_not_configured');
-  const r=await fetchFn(c.base+path,{method,headers:{'Content-Type':'application/json',access_token:c.key},
+  const r=await fetchFn(c.base+path,{method,headers:{'Content-Type':'application/json','User-Agent':'ValoraBeauty/1.0',access_token:c.key},
     body:data?JSON.stringify(data):undefined});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new ApiError(502,'O Asaas não aceitou a cobrança agora. Tente novamente.');
+  if(!r.ok){const d=j.errors?.[0]?.description;throw new ApiError(502,d?`Asaas: ${d}`:'O Asaas não aceitou a cobrança agora. Tente novamente.','asaas_rejected')}
   return j;
 }
 export function dueDate(days=1){const d=new Date(Date.now()+days*864e5);return d.toISOString().slice(0,10)}

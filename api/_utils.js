@@ -173,12 +173,13 @@ export function normalizeOrderDetails(data = {}) {
   const name = cleanText(customer.name, 100);
   const email = cleanText(customer.email, 150).toLowerCase();
   const phone = String(customer.phone || '').replace(/\D/g, '');
+  const cpfCnpj = String(customer.cpfCnpj || '').replace(/\D/g, '');
   if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
       phone.length < 10 || phone.length > 13) {
     throw new ApiError(422, 'Confira seu nome, e-mail e celular para finalizar o pedido.');
   }
   const details = {
-    customer: { name, email, phone },
+    customer: { name, email, phone, cpfCnpj },
     address: {
       cep: String(address.cep || address.addressCep || '').replace(/\D/g, ''),
       street: cleanText(address.street, 150),
