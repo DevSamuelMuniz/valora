@@ -44,7 +44,7 @@ const tables = {
   }]
 };
 const DETAILS = {
-  customer: { name: 'Ana Souza', email: 'Ana@Exemplo.com', phone: '(81) 99999-9999' },
+  customer: { name: 'Ana Souza', email: 'Ana@Exemplo.com', phone: '(81) 99999-9999', cpfCnpj:'12345678909' },
   address: {
     cep: '53030-010', street: 'Rua das Flores', number: '123', complement: 'Apto 4',
     neighborhood: 'Centro', city: 'Olinda', state: 'pe'

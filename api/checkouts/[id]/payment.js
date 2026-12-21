@@ -38,6 +38,7 @@ export async function fetch(request, { params = {} } = {}) {
     }
 
     const details = normalizeOrderDetails(data);
+    if (data.method !== 'whatsapp' && ![11,14].includes(details.customer.cpfCnpj.length)) throw new ApiError(422,'Informe CPF ou CNPJ válido para gerar Pix/cartão.');
 
     // Grava nome/e-mail/celular/endereço antes de qualquer cobrança:
     // mesmo se o pagamento falhar, a loja fica com os dados do pedido.
