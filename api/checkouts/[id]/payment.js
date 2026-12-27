@@ -3,7 +3,8 @@ import {
   errorJson, ApiError, store, routeParam,
   normalizeOrderDetails, orderDetailsPatch, ORDER_RETENTION_MS
 } from '../../_utils.js';
-import { withCookies } from '../../_supabase.js';
+import { withCookies, siteUrl } from '../../_supabase.js';
+import { notifyNewOrder, whatsappSettings } from '../../_whatsapp.js';
 import { createCharge, whatsappUrl, asaasConfig } from '../../_asaas.js';
 
 /**
@@ -52,15 +53,18 @@ export async function fetch(request, { params = {} } = {}) {
     const order = checkoutView(saved);
 
     if (data.method === 'whatsapp') {
-      const url = whatsappUrl(asaasConfig().whatsapp, order);
+      const settings = await whatsappSettings();
+      const url = whatsappUrl(settings.storePhone, order);
       if (!url) throw new ApiError(503, 'O WhatsApp da loja está indisponível agora. Seus dados ficaram salvos; tente novamente em instantes.');
       const finalized = await store.updateCheckout(user.id, row.id, {
         status: 'pending',
+        tracking_token: crypto.randomUUID(),
         payment_method: 'whatsapp',
         payment_status: 'pending',
         finalized_at: Date.now(),
         expires_at: Date.now() + ORDER_RETENTION_MS
       });
+      if (finalized) await notifyNewOrder(finalized, siteUrl(request));
       return json(
         { method: 'whatsapp', url, order: checkoutView(finalized || { ...saved, status: 'pending', payment_method: 'whatsapp' }) },
         200, withCookies({}, user.cookies)
@@ -80,6 +84,7 @@ export async function fetch(request, { params = {} } = {}) {
     try {
       finalized = await store.updateCheckout(user.id, row.id, {
         status: 'pending',
+        tracking_token: crypto.randomUUID(),
         payment_provider: 'asaas',
         payment_id: charge.paymentId,
         payment_method: data.method,
@@ -88,6 +93,7 @@ export async function fetch(request, { params = {} } = {}) {
         expires_at: Date.now() + ORDER_RETENTION_MS
       });
     } catch { /* cobrança criada: não quebra a cliente; webhook/admin conferem */ }
+    if (finalized) await notifyNewOrder(finalized, siteUrl(request));
     return json(
       { method: data.method, ...charge, order: checkoutView(finalized || { ...saved, status: 'pending', payment_method: data.method, payment_status: charge.status }) },
       201, withCookies({}, user.cookies)

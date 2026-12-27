@@ -12,6 +12,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/tracking",
+      "destination": "/api/me?section=tracking"
+    },
+    {
+      "source": "/acompanhar/:path*",
+      "destination": "/"
+    },
+    {
       "source": "/api/session",
       "destination": "/api/me?section=session"
     },

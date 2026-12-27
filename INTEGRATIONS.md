@@ -60,3 +60,23 @@ Rodar migration 20261219000000_valora_asaas.sql no Supabase. Sem chave, pagament
   `pending` e o webhook (`PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`) marca `paid`.
 - Admin (Pedidos) mostra nome, e-mail, celular, endereço completo, entrega
   e método/status de pagamento de cada pedido.
+
+## WhatsApp automático (27/12/2026)
+
+Mesma lógica do Mangora, adaptada: a Vercel enfileira em
+`whatsapp_outbox` (Supabase) e o worker em `worker/` (Render gratuito)
+mantém o socket Baileys, com sessão cifrada em `whatsapp_connection`.
+Pedido novo (WhatsApp ou Asaas) gera comanda para a dona e confirmação
+para a cliente; cada etapa do pós-venda gera mensagem de progresso,
+sempre com link público `/acompanhar/<token>`. Falha de WhatsApp nunca
+derruba compra nem etapa; fila com dedupe/retry e erros visíveis no
+Admin > WhatsApp, onde também conecta por QR, desconecta e configura
+número/interruptores (lugar único).
+
+Para ligar: rodar `supabase/migrations/20261227000000_valora_whatsapp.sql`
+(inclui o pós-venda de 20/12 se ainda não rodou), publicar o worker pelo
+`render.yaml`, definir no Render SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+VALORA_WHATSAPP_WORKER_SECRET e VALORA_WHATSAPP_ENCRYPTION_KEY, e na
+Vercel VALORA_WHATSAPP_WORKER_URL + o mesmo VALORA_WHATSAPP_WORKER_SECRET.
+Depois, Admin > WhatsApp > aceitar o risco > escanear o QR com o número
+da loja (de preferência dedicado: conexão não oficial, risco de bloqueio).
