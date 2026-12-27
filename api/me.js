@@ -37,8 +37,9 @@ export async function fetch(request) {
         status: view.status, progress: view.progress,
         storeWhatsapp: settings.storePhone
       });
-    } catch (error) {
-      return errorJson(error);
+    } catch {
+      // Migração ainda não rodada ou banco fora: link inválido para a cliente.
+      return json({ error: 'Pedido não encontrado.' }, 404);
     }
   }
   if (section === 'session') return sessionFetch(request);
