@@ -300,11 +300,24 @@ export const store = {
   },
 
   async updateCheckout(accountId, id, patch) {
-    const rows = await dbRequest(
-      `checkouts?id=eq.${enc(id)}&account_id=eq.${enc(accountId)}&status=eq.draft`,
-      { method: 'PATCH', body: patch, prefer: 'return=representation' }
-    );
-    return rows?.[0] || null;
+    try {
+      const rows = await dbRequest(
+        `checkouts?id=eq.${enc(id)}&account_id=eq.${enc(accountId)}&status=eq.draft`,
+        { method: 'PATCH', body: patch, prefer: 'return=representation' }
+      );
+      return rows?.[0] || null;
+    } catch (error) {
+      // Migração do WhatsApp ainda não rodada: grava sem o token de
+      // acompanhamento em vez de quebrar a compra.
+      if (!('tracking_token' in patch) ||
+          !JSON.stringify(error?.detail || '').match(/tracking_token/)) throw error;
+      const { tracking_token, ...rest } = patch;
+      const rows = await dbRequest(
+        `checkouts?id=eq.${enc(id)}&account_id=eq.${enc(accountId)}&status=eq.draft`,
+        { method: 'PATCH', body: rest, prefer: 'return=representation' }
+      );
+      return rows?.[0] || null;
+    }
   },
 
   async markCheckoutPaid(id, patch) {

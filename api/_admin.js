@@ -11,7 +11,8 @@
  * estourar o limite de 12 funções do plano Hobby da Vercel.
  */
 import { json, body, session, mutation, errorJson, ApiError, UUID } from './_utils.js';
-import { currentIdentity, withCookies, dbRequest } from './_supabase.js';
+import { currentIdentity, withCookies, dbRequest, siteUrl } from './_supabase.js';
+import { normalizeWhatsapp, notifyOrderProgress, whatsappSettings, workerCall, workerConfig } from './_whatsapp.js';
 import { catalogOrFallback, productView } from './_catalog.js';
 import { normalizeShipping, DEFAULT_SHIPPING } from './_shipping.js';
 import { allowedNextStatuses, normalizeOrderStatus, orderProgress, orderStatusPatch, validateOrderTransition } from './_order-status.js';
@@ -188,7 +189,25 @@ async function listAll(currentUser) {
       isSelf: profile.id === currentUser.id
     })),
     reviews: reviews || [],
+    whatsapp: await whatsappAdminView(),
     settings: { ...(settingsRows?.[0]?.settings || {}), shipping: normalizeShipping(settingsRows?.[0]?.settings?.shipping) }
+  };
+}
+
+/** Visão do WhatsApp para o admin: conexão, fila e erros recentes. */
+async function whatsappAdminView() {
+  const settings = await whatsappSettings();
+  const [queued, failed, recent] = await Promise.all([
+    dbRequest('whatsapp_outbox?status=eq.queued&select=id&limit=500').catch(() => []),
+    dbRequest('whatsapp_outbox?status=eq.failed&select=id&limit=500').catch(() => []),
+    dbRequest('whatsapp_outbox?select=kind,recipient,status,attempts,last_error,created_at,sent_at&order=created_at.desc&limit=10').catch(() => [])
+  ]);
+  return {
+    ...settings,
+    workerConfigured: Boolean(workerConfig().url && workerConfig().secret),
+    queued: (queued || []).length,
+    failed: (failed || []).length,
+    recent: recent || []
   };
 }
 
@@ -285,6 +304,7 @@ export async function adminFetch(request) {
           prefer: 'return=minimal'
         });
       } catch { auditRecorded = false; }
+      await notifyOrderProgress(rows[0], siteUrl(request));
       return reply({ order: { id, status: transition.to, progress: orderProgress(rows[0]), nextStatuses: allowedNextStatuses(rows[0].status), auditRecorded } });
     }
 
@@ -339,7 +359,7 @@ export async function adminFetch(request) {
       }
       const settings = {
         storeName: text(data.storeName, 80, 'o nome da loja') || 'Valora Beauty',
-        whatsapp: text(data.whatsapp, 30, 'o WhatsApp'),
+        whatsapp: (await whatsappSettings()).storePhone,
         instagram: text(data.instagram, 60, 'o Instagram'),
         announcement: text(data.announcement, 200, 'o aviso da loja'),
         freeShippingFromCents: shipping.freeShippingFromCents,
@@ -351,6 +371,47 @@ export async function adminFetch(request) {
         prefer: 'resolution=merge-duplicates,return=minimal'
       });
       return reply({ settings });
+    }
+
+    if (resource === 'whatsapp' && request.method === 'POST') {
+      const action = data.action;
+      if (action === 'settings') {
+        const storePhone = normalizeWhatsapp(data.storePhone);
+        if (!storePhone) throw new ApiError(422, 'Informe o WhatsApp da loja com DDD.');
+        try {
+          await dbRequest('whatsapp_connection?on_conflict=id', {
+            method: 'POST',
+            body: {
+              id: 1, store_phone: storePhone,
+              owner_messages_enabled: data.ownerMessagesEnabled !== false,
+              customer_messages_enabled: data.customerMessagesEnabled !== false,
+              updated_at: new Date().toISOString()
+            },
+            prefer: 'resolution=merge-duplicates,return=minimal'
+          });
+        } catch {
+          throw new ApiError(503, 'Rode a migração do WhatsApp no Supabase para salvar esta configuração.');
+        }
+        return reply({ whatsapp: await whatsappAdminView() });
+      }
+      if (!['status', 'connect', 'disconnect'].includes(action)) {
+        throw new ApiError(422, 'Ação de WhatsApp inválida.');
+      }
+      if (action === 'connect' && data.acceptRisk !== true) {
+        throw new ApiError(422, 'Para conectar é preciso aceitar o aviso: a conexão é não oficial e o WhatsApp pode bloquear o número.');
+      }
+      let worker;
+      try {
+        worker = action === 'status'
+          ? await workerCall('/status')
+          : await workerCall(`/${action}`, { method: 'POST', data: { acceptRisk: data.acceptRisk === true } });
+      } catch (error) {
+        throw new ApiError(error.status || 502, error.message);
+      }
+      if (!worker) {
+        throw new ApiError(503, 'Serviço de WhatsApp ainda não configurado: falta publicar o worker no Render e definir VALORA_WHATSAPP_WORKER_URL e VALORA_WHATSAPP_WORKER_SECRET na Vercel.');
+      }
+      return reply({ whatsapp: { ...(await whatsappAdminView()), ...worker } });
     }
 
     throw new ApiError(404, 'Recurso não encontrado.');

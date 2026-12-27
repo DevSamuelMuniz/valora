@@ -1,5 +1,7 @@
 import { json, errorJson, accountState, store, legacyAccountId } from './_utils.js';
-import { currentIdentity, withCookies, supabaseConfig } from './_supabase.js';
+import { currentIdentity, withCookies, supabaseConfig, dbRequest } from './_supabase.js';
+import { checkoutView } from './_utils.js';
+import { whatsappSettings, orderCode } from './_whatsapp.js';
 import { adminFetch, resolveRole } from './_admin.js';
 import { catalogOrFallback } from './_catalog.js';
 import { sessionFetch } from './_session.js';
@@ -14,6 +16,31 @@ import { myDataFetch } from './_mydata.js';
 export async function fetch(request) {
   const section = new URL(request.url).searchParams.get('section');
   if (section === 'admin') return adminFetch(request);
+  if (section === 'tracking') {
+    // Acompanhamento público pelo token do pedido (link enviado no
+    // WhatsApp): sem login, sem expor endereço/e-mail/telefone.
+    try {
+      const token = new URL(request.url).searchParams.get('token') || '';
+      if (!/^[0-9a-f-]{36}$/i.test(token)) return json({ error: 'Pedido não encontrado.' }, 404);
+      const rows = await dbRequest(
+        `checkouts?tracking_token=eq.${encodeURIComponent(token)}&select=*&limit=1`);
+      const row = rows?.[0];
+      if (!row || row.status === 'draft') return json({ error: 'Pedido não encontrado.' }, 404);
+      const view = checkoutView(row);
+      const settings = await whatsappSettings();
+      return json({
+        code: orderCode(row.id),
+        firstName: String(row.customer_name || '').trim().split(/\s+/)[0] || '',
+        items: view.items, subtotal: view.subtotal, shipping: view.shipping,
+        total: view.total, shippingLabel: view.shippingLabel,
+        shippingEta: view.shippingEta, paymentMethod: view.paymentMethod,
+        status: view.status, progress: view.progress,
+        storeWhatsapp: settings.storePhone
+      });
+    } catch (error) {
+      return errorJson(error);
+    }
+  }
   if (section === 'session') return sessionFetch(request);
   if (section === 'my-data') return myDataFetch(request);
   if (section === 'catalog') {

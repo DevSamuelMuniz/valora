@@ -42,7 +42,7 @@ export async function adminPage({ main, esc, api, money, toast }) {
   const reais = (value) => (value / 100).toFixed(2).replace('.', ',');
 
   const sections = [['produtos', 'Produtos'], ['categorias', 'Categorias'], ['pedidos', 'Pedidos'],
-    ['clientes', 'Clientes'], ['avaliacoes', 'Avaliações'], ['config', 'Configurações']];
+    ['clientes', 'Clientes'], ['avaliacoes', 'Avaliações'], ['whatsapp', 'WhatsApp'], ['config', 'Configurações']];
   main.innerHTML = `<div class="admin-shell">
     <aside class="admin-sidebar">
       <a class="admin-brand" href="/" aria-label="Valora Beauty, voltar para a loja">
@@ -180,11 +180,25 @@ export async function adminPage({ main, esc, api, money, toast }) {
         : '<p class="muted">Nenhuma avaliação recebida.</p>'}
     </section>
 
+    <section data-panel="whatsapp" hidden>
+      <h2>WhatsApp da loja</h2>
+      <p class="muted">Conecte o número da loja para receber a comanda de cada pedido novo e avisar a cliente a cada etapa, sem digitar nada. A conexão é não oficial (aparelho conectado): use de preferência um número dedicado da loja, porque o WhatsApp pode bloquear números que enviam mensagens automáticas.</p>
+      <div id="whatsapp-box"></div>
+      <form id="whatsapp-settings" class="admin-form">
+        <label>WhatsApp da loja (número que a cliente chama)
+          <input name="storePhone" maxlength="30" value="${esc(data.whatsapp?.storePhone || '')}" placeholder="+55 85 99957-2599"></label>
+        <label class="admin-check"><input type="checkbox" name="ownerMessages" ${data.whatsapp?.ownerMessagesEnabled !== false ? 'checked' : ''}> Receber comanda de pedido novo neste WhatsApp</label>
+        <label class="admin-check"><input type="checkbox" name="customerMessages" ${data.whatsapp?.customerMessagesEnabled !== false ? 'checked' : ''}> Enviar confirmação e progresso do pedido para a cliente</label>
+        <button class="button" type="submit">Salvar WhatsApp</button>
+      </form>
+      <p class="fine" id="whatsapp-queue"></p>
+      <div id="whatsapp-recent"></div>
+    </section>
+
     <section data-panel="config" hidden>
       <h2>Configurações da loja</h2>
       <form id="settings-form" class="admin-form">
         <label>Nome da loja <input name="storeName" maxlength="80" value="${esc(data.settings.storeName || 'Valora Beauty')}"></label>
-        <label>WhatsApp <input name="whatsapp" maxlength="30" value="${esc(data.settings.whatsapp || '')}" placeholder="+55 81 90000-0000"></label>
         <label>Instagram <input name="instagram" maxlength="60" value="${esc(data.settings.instagram || '')}" placeholder="@valorabeauty"></label>
         <label>Aviso no topo da loja <input name="announcement" maxlength="200" value="${esc(data.settings.announcement || '')}"></label>
         <label>Frete grátis a partir de (R$, 0 = desligado)
@@ -347,6 +361,76 @@ export async function adminPage({ main, esc, api, money, toast }) {
     };
   });
 
+  const waBox = main.querySelector('#whatsapp-box');
+  const waQueue = main.querySelector('#whatsapp-queue');
+  const waRecent = main.querySelector('#whatsapp-recent');
+  let waPoll = null;
+  const renderWhatsapp = (wa) => {
+    if (!wa) return;
+    const connected = wa.status === 'connected';
+    const labels = { connected: 'Conectado', connecting: 'Conectando…', awaiting_qr: 'Aguardando leitura do QR', disconnected: 'Desconectado', error: 'Precisa de atenção' };
+    waBox.innerHTML = `
+      <p><strong>Status:</strong> ${esc(labels[wa.status] || wa.status || 'Desconectado')}
+      ${wa.phoneNumber ? ` · número conectado <strong>${esc(wa.phoneNumber)}</strong>` : ''}</p>
+      ${wa.lastError ? `<p class="form-message">${esc(wa.lastError)}</p>` : ''}
+      ${!wa.workerConfigured ? '<p class="muted">Serviço de WhatsApp ainda não publicado no servidor. As mensagens já ficam na fila e saem quando conectar.</p>' : ''}
+      ${wa.qrDataUrl ? `<p>Escaneie com o WhatsApp da loja: <strong>Aparelhos conectados → Conectar um aparelho</strong>.</p>
+        <img src="${wa.qrDataUrl}" alt="QR Code para conectar o WhatsApp da loja" width="260" height="260">` : ''}
+      ${connected
+        ? '<button class="button secondary" id="wa-disconnect" type="button">Desconectar WhatsApp</button>'
+        : `<label class="admin-check"><input type="checkbox" id="wa-risk"> Entendo que a conexão é não oficial e o WhatsApp pode bloquear o número; prefiro usar um número dedicado da loja.</label>
+           <button class="button" id="wa-connect" type="button">Conectar pelo QR Code</button>`}`;
+    waQueue.textContent = `Fila de mensagens: ${wa.queued || 0} aguardando · ${wa.failed || 0} com erro.`;
+    waRecent.innerHTML = (wa.recent || []).length
+      ? `<h3>Últimas mensagens</h3><ul class="admin-list">${wa.recent.map((m) => `<li><strong>${esc({ owner_order: 'Comanda para a loja', customer_order: 'Confirmação para a cliente', customer_progress: 'Progresso para a cliente' }[m.kind] || m.kind)}</strong>
+          <span class="muted">${esc(m.recipient)} · ${esc({ queued: 'aguardando', sending: 'enviando', sent: 'enviada', failed: 'erro' }[m.status] || m.status)}${m.attempts ? ` · ${m.attempts} tentativa(s)` : ''}</span>
+          ${m.last_error ? `<br><span class="muted">${esc(m.last_error)}</span>` : ''}</li>`).join('')}</ul>`
+      : '';
+    const connect = main.querySelector('#wa-connect');
+    if (connect) connect.onclick = async () => {
+      if (!main.querySelector('#wa-risk').checked) { fail(new Error('Marque que entendeu o risco para conectar.')); return; }
+      connect.disabled = true;
+      try {
+        const r = await api('/api/admin/whatsapp', { method: 'POST', data: { action: 'connect', acceptRisk: true } });
+        renderWhatsapp(r.whatsapp); pollWhatsapp();
+      } catch (error) { fail(error); connect.disabled = false; pollWhatsapp(); }
+    };
+    const disconnect = main.querySelector('#wa-disconnect');
+    if (disconnect) disconnect.onclick = async () => {
+      if (!confirm('Desconectar o WhatsApp da loja? As mensagens automáticas param até conectar de novo.')) return;
+      try {
+        const r = await api('/api/admin/whatsapp', { method: 'POST', data: { action: 'disconnect' } });
+        renderWhatsapp(r.whatsapp); done('WhatsApp desconectado.');
+      } catch (error) { fail(error); }
+    };
+  };
+  const pollWhatsapp = () => {
+    clearInterval(waPoll);
+    let tries = 0;
+    waPoll = setInterval(async () => {
+      tries += 1;
+      try {
+        const r = await api('/api/admin/whatsapp', { method: 'POST', data: { action: 'status' } });
+        renderWhatsapp(r.whatsapp);
+        if (r.whatsapp.status === 'connected' || tries > 40) clearInterval(waPoll);
+      } catch { clearInterval(waPoll); }
+    }, 4000);
+  };
+  renderWhatsapp(data.whatsapp);
+  main.querySelector('#whatsapp-settings').onsubmit = async (event) => {
+    event.preventDefault();
+    const f = event.target;
+    try {
+      const r = await api('/api/admin/whatsapp', {
+        method: 'POST',
+        data: { action: 'settings', storePhone: f.storePhone.value,
+          ownerMessagesEnabled: f.ownerMessages.checked,
+          customerMessagesEnabled: f.customerMessages.checked }
+      });
+      renderWhatsapp(r.whatsapp); done('WhatsApp salvo.');
+    } catch (error) { fail(error); }
+  };
+
   main.querySelector('#settings-form').onsubmit = async (event) => {
     event.preventDefault();
     const f = event.target;
@@ -354,7 +438,7 @@ export async function adminPage({ main, esc, api, money, toast }) {
       await api('/api/admin/settings', {
         method: 'PUT',
         data: {
-          storeName: f.storeName.value, whatsapp: f.whatsapp.value,
+          storeName: f.storeName.value,
           instagram: f.instagram.value, announcement: f.announcement.value,
           freeShippingFromCents: cents(f.freeShippingFrom.value),
           shipping: {

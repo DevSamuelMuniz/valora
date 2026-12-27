@@ -1,0 +1,25 @@
+# Blueprint do Render: worker persistente do WhatsApp automático da Valora.
+# O site continua na Vercel; este serviço só mantém o socket do Baileys vivo
+# e drena a outbox do Supabase. Plano free dorme sem tráfego e acorda por
+# HTTP (a Vercel chama POST /wake); no boot ele restaura a sessão pareada.
+# Uma única instância: duas brigariam pela mesma sessão do WhatsApp.
+services:
+  - type: web
+    name: valora-whatsapp-worker
+    runtime: node
+    plan: free
+    rootDir: worker
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # sync: false = o valor é preenchido no painel do Render, nunca no repo.
+      # PORT não entra aqui: quem define é o próprio Render.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: VALORA_WHATSAPP_WORKER_SECRET
+        sync: false
+      - key: VALORA_WHATSAPP_ENCRYPTION_KEY
+        sync: false

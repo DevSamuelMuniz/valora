@@ -262,6 +262,8 @@ export function checkoutView(row) {
     status: row.status,
     progress: orderProgress(row),
     finalizedAt: row.finalized_at ? Number(row.finalized_at) : null,
+    trackingToken: row.tracking_token || null,
+    storeWhatsapp: (process.env.VALORA_WHATSAPP || '5585999572599').replace(/\D/g, ''),
     expiresAt: Number(row.expires_at)
   };
 }

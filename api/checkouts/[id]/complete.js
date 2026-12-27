@@ -3,7 +3,8 @@ import {
   errorJson, ApiError, store, routeParam,
   normalizeOrderDetails, orderDetailsPatch, ORDER_RETENTION_MS
 } from '../../_utils.js';
-import { withCookies } from '../../_supabase.js';
+import { withCookies, siteUrl } from '../../_supabase.js';
+import { notifyNewOrder } from '../../_whatsapp.js';
 
 /**
  * Registra o pedido (cliente + endereço completo) como "pending",
@@ -24,11 +25,13 @@ export async function fetch(request, { params = {} } = {}) {
     const updated = await store.updateCheckout(user.id, row.id, {
       ...orderDetailsPatch(details),
       status: 'pending',
+      tracking_token: crypto.randomUUID(),
       payment_status: 'pending',
       finalized_at: Date.now(),
       expires_at: Date.now() + ORDER_RETENTION_MS
     });
     if (!updated) throw new ApiError(409, 'Este pedido já foi registrado. Acompanhe em Meus pedidos.');
+    await notifyNewOrder(updated, siteUrl(request));
     return json(checkoutView(updated), 200, withCookies({}, user.cookies));
   } catch (error) {
     return errorJson(error);
