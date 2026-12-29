@@ -32,7 +32,7 @@ export function siteUrl(request) {
   return new URL(request.url).origin;
 }
 
-function keyHeaders(key) {
+export function keyHeaders(key) {
   const headers = { apikey: key };
   // Chaves legadas (JWT) também vão como Bearer; as novas sb_* vão só no apikey.
   if (!key.startsWith('sb_')) headers.Authorization = `Bearer ${key}`;

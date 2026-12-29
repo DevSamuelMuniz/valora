@@ -101,7 +101,12 @@ export async function adminPage({ main, esc, api, money, toast }) {
         <label>Estoque <input name="stock" type="number" min="0" step="1" value="0"></label>
         <label>Tamanho <input name="size" maxlength="40" placeholder="30 ml"></label>
         <label>Variação <input name="variant" maxlength="60" value="Única"></label>
-        <label>Foto (caminho /assets/... ou URL https) <input name="image" maxlength="500" placeholder="/assets/batom.webp"></label>
+        <label>Link da foto <input name="image" maxlength="500" placeholder="/assets/batom.webp"></label>
+        <label>Anexar foto do dispositivo
+          <input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="product-image-help">
+        </label>
+        <p class="fine" id="product-image-help">JPEG, PNG ou WebP de até 3 MB. A imagem será enviada ao salvar.</p>
+        <img id="product-image-preview" alt="Foto selecionada para o produto" width="120" hidden>
         <label>Chamada <input name="tag" maxlength="60"></label>
         <label>Acabamento <input name="finish" maxlength="60"></label>
         <label>Descrição <textarea name="description" rows="3" maxlength="2000"></textarea></label>
@@ -233,7 +238,30 @@ export async function adminPage({ main, esc, api, money, toast }) {
   });
 
   const form = main.querySelector('#product-form');
+  const imageFile = form.elements.imageFile;
+  const imagePreview = form.querySelector('#product-image-preview');
+  const saveProduct = form.querySelector('button[type="submit"]');
+  let localPreview;
+  const showImage = (url) => {
+    if (localPreview) URL.revokeObjectURL(localPreview);
+    localPreview = url?.startsWith('blob:') ? url : null;
+    imagePreview.hidden = !url;
+    if (url) imagePreview.src = url;
+    else imagePreview.removeAttribute('src');
+  };
+  imageFile.onchange = () => {
+    imageFile.setCustomValidity('');
+    const file = imageFile.files[0];
+    if (file && (!imageFile.accept.split(',').includes(file.type) || !file.size || file.size > 3 * 1024 * 1024)) {
+      imageFile.setCustomValidity('Use JPEG, PNG ou WebP com até 3 MB.');
+      imageFile.reportValidity();
+      showImage(form.image.value);
+      return;
+    }
+    showImage(file ? URL.createObjectURL(file) : form.image.value);
+  };
   const openForm = (product) => {
+    if (saveProduct.disabled) return;
     form.hidden = false;
     main.querySelector('#product-form-title').textContent = product ? `Editar ${product.name}` : 'Novo produto';
     form.id.value = product?.id || '';
@@ -246,6 +274,9 @@ export async function adminPage({ main, esc, api, money, toast }) {
     form.size.value = product?.size || '';
     form.variant.value = product?.variant || 'Única';
     form.image.value = product?.image || '';
+    imageFile.value = '';
+    imageFile.setCustomValidity('');
+    showImage(form.image.value);
     form.tag.value = product?.tag || '';
     form.finish.value = product?.finish || '';
     form.description.value = product?.description || '';
@@ -255,12 +286,17 @@ export async function adminPage({ main, esc, api, money, toast }) {
     form.scrollIntoView({ behavior: 'smooth' });
   };
   main.querySelector('#new-product').onclick = () => openForm(null);
-  main.querySelector('#cancel-product').onclick = () => { form.hidden = true; };
+  main.querySelector('#cancel-product').onclick = () => {
+    if (saveProduct.disabled) return;
+    showImage('');
+    form.hidden = true;
+  };
   main.querySelectorAll('[data-edit]').forEach((button) => {
     button.onclick = () => openForm(data.products.find((p) => p.id === button.dataset.edit));
   });
   form.onsubmit = async (event) => {
     event.preventDefault();
+    if (saveProduct.disabled) return;
     const payload = {
       name: form.name.value, brand: form.brand.value, categoryId: form.categoryId.value,
       price: cents(form.price.value),
@@ -270,7 +306,17 @@ export async function adminPage({ main, esc, api, money, toast }) {
       description: form.description.value,
       active: form.active.checked, featured: form.featured.checked
     };
+    const file = imageFile.files[0];
+    saveProduct.disabled = true;
+    imageFile.disabled = true;
     try {
+      if (file) {
+        const { url } = await api('/api/admin/product-image', { method: 'POST', file });
+        payload.image = url;
+        form.image.value = url;
+        imageFile.value = '';
+        showImage(url);
+      }
       if (form.id.value) {
         await api(`/api/admin/products?id=${encodeURIComponent(form.id.value)}`, { method: 'PATCH', data: payload });
         done('Produto atualizado.');
@@ -278,10 +324,16 @@ export async function adminPage({ main, esc, api, money, toast }) {
         await api('/api/admin/products', { method: 'POST', data: payload });
         done('Produto cadastrado.');
       }
-      adminPage({ main, esc, api, money, toast });
+      if (localPreview) URL.revokeObjectURL(localPreview);
+      await adminPage({ main, esc, api, money, toast });
     } catch (error) { fail(error); }
+    finally {
+      saveProduct.disabled = false;
+      imageFile.disabled = false;
+    }
   };
   main.querySelector('#delete-product').onclick = async () => {
+    if (saveProduct.disabled) return;
     if (!confirm('Excluir este produto da loja?')) return;
     try {
       await api(`/api/admin/products?id=${encodeURIComponent(form.id.value)}`, { method: 'DELETE', data: {} });

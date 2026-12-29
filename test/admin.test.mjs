@@ -55,12 +55,29 @@ const tables = {
   account_favorites: []
 };
 
+let storageReady = false;
+let uploadAttempts = 0;
 globalThis.fetch = async (url, options = {}) => {
   const parsed = new URL(url);
-  const body = options.body ? JSON.parse(options.body) : null;
+  const body = typeof options.body === 'string' ? JSON.parse(options.body) : null;
   const respond = (status, data) => new Response(data === null ? null : JSON.stringify(data), {
     status, headers: { 'Content-Type': 'application/json' }
   });
+  if (parsed.pathname === '/storage/v1/bucket') {
+    assert.equal(options.headers.apikey, 'sb_secret_teste');
+    assert.deepEqual(body.allowed_mime_types, ['image/jpeg', 'image/png', 'image/webp']);
+    assert.equal(body.file_size_limit, 3 * 1024 * 1024);
+    assert.equal(body.public, true);
+    storageReady = true;
+    return respond(200, { name: body.name });
+  }
+  if (parsed.pathname.startsWith('/storage/v1/object/')) {
+    uploadAttempts++;
+    if (!storageReady) return respond(400, { statusCode: '404', message: 'Bucket not found' });
+    assert.equal(options.headers['x-upsert'], 'false');
+    assert.equal(options.body.get('').type, 'image/png');
+    return respond(200, {});
+  }
   if (parsed.pathname === '/auth/v1/token') return respond(400, { error_code: 'refresh_token_not_found' });
   if (parsed.pathname === '/auth/v1/user') {
     return currentUser ? respond(200, currentUser) : respond(401, { error_code: 'bad_jwt' });
@@ -335,4 +352,38 @@ test('allowlist não desfaz remoção de admin bootstrap', async () => {
   response = await adminRequest('/api/me?section=admin&resource=overview');
   assert.equal(response.status, 200);
   assert.equal(tables.profiles.find((p) => p.id === ADMIN.id).role, 'admin');
+});
+
+test('admin anexa imagem válida com CSRF e provisão inicial do bucket', async () => {
+  if (!csrf) csrf = (await (await sessionHandler(new Request('https://valora.exemplo.com.br/api/session'))).json()).csrf;
+  const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+  const send = (bytes, token = csrf) => meHandler(new Request(
+    'https://valora.exemplo.com.br/api/me?section=admin&resource=product-image', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://valora.exemplo.com.br',
+        'Content-Type': 'image/png',
+        'X-CSRF-Token': token,
+        Cookie: COOKIES + '; __Host-valora-csrf=' + csrf
+      },
+      body: bytes
+    }
+  ));
+  currentUser = CUSTOMER;
+  try {
+    assert.equal((await send(png)).status, 403);
+  } finally {
+    currentUser = ADMIN;
+  }
+  assert.equal((await send(png, 'invalid')).status, 403);
+  assert.equal((await send(Uint8Array.of(1, 2, 3))).status, 415);
+  assert.equal((await send(new Uint8Array(3 * 1024 * 1024 + 1))).status, 413);
+  assert.equal(uploadAttempts, 0);
+
+  const response = await send(png);
+  assert.equal(response.status, 201);
+  assert.match((await response.json()).url, /^https:\/\/projeto\.supabase\.co\/storage\/v1\/object\/public\/valora-product-images\/[0-9a-f-]+\.png$/);
+  assert.equal(uploadAttempts, 2);
+  assert.equal((await send(png)).status, 201);
+  assert.equal(uploadAttempts, 3);
 });

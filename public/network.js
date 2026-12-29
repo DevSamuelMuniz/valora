@@ -8,13 +8,13 @@ export async function getSession(){
   }
   return sessionPromise;
 }
-async function request(path,{method='GET',data}={}){
+async function request(path,{method='GET',data,file}={}){
   const headers={};
   if(method!=='GET'){
-    headers['Content-Type']='application/json';
+    headers['Content-Type']=file?.type || 'application/json';
     headers['X-CSRF-Token']=(await getSession()).csrf;
   }
-  const r=await fetch(path,{method,headers,body:data?JSON.stringify(data):undefined,credentials:'same-origin',cache:'no-store'});
+  const r=await fetch(path,{method,headers,body:file ?? (data?JSON.stringify(data):undefined),credentials:'same-origin',cache:'no-store'});
   let result={};
   try{result=await r.json()}catch{result={}}
   if(!r.ok){

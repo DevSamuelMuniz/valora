@@ -13,6 +13,7 @@
 import { json, body, session, mutation, errorJson, ApiError, UUID } from './_utils.js';
 import { currentIdentity, withCookies, dbRequest, siteUrl } from './_supabase.js';
 import { normalizeWhatsapp, notifyOrderProgress, whatsappSettings, workerCall, workerConfig } from './_whatsapp.js';
+import { uploadProductImage } from './_product-image.js';
 import { catalogOrFallback, productView } from './_catalog.js';
 import { normalizeShipping, DEFAULT_SHIPPING } from './_shipping.js';
 import { allowedNextStatuses, normalizeOrderStatus, orderProgress, orderStatusPatch, validateOrderTransition } from './_order-status.js';
@@ -225,6 +226,9 @@ export async function adminFetch(request) {
     }
 
     mutation(request, session(request));
+    if (resource === 'product-image' && request.method === 'POST') {
+      return reply(await uploadProductImage(request), 201);
+    }
     const data = await body(request);
 
     if (resource === 'products' && request.method === 'POST') {
